@@ -1,0 +1,32 @@
+name: Verify reusable civilian actions across two rigs
+on:
+  push:
+    branches: [winterwood-rig-validation]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch two original 2K civilian models
+        run: |
+          npm install --no-audit --no-fund
+          node fetch.mjs Male_Adult_01 Female_Adult_01
+      - name: Install Godot
+        run: |
+          curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          sudo ln -s /tmp/godot/Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
+      - name: Test same action controller on both models
+        run: |
+          godot --headless --editor --path game --import
+          godot --headless --path game --script res://validate.gd 2>&1 | tee /tmp/rig.log
+          grep 'CROSS_MODEL_OK 2' /tmp/rig.log
+          grep 'REUSABLE_RIG_OK Male_Adult_01' /tmp/rig.log
+          grep 'REUSABLE_RIG_OK Female_Adult_01' /tmp/rig.log
