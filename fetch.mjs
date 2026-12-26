@@ -1,0 +1,87 @@
+import { NodeIO } from '@gltf-transform/core';
+import { dequantize } from '@gltf-transform/functions';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import sharp from 'sharp';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { readdir } from 'node:fs/promises';
+const BASE = 'https://ch-bas.github.io/rocketbox-threejs/';
+const assets = 'game/assets';
+await mkdir(assets,{recursive:true});
+await mkdir('cache',{recursive:true});
+await MeshoptDecoder.ready; await MeshoptEncoder.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder,'meshopt.encoder':MeshoptEncoder});
+async function get(url){for(let n=0;n<3;n++){try{const r=await fetch(url,{signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error('HTTP '+r.status+' '+url);return Buffer.from(await r.arrayBuffer());}catch(e){if(n===2)throw e;await new Promise(r=>setTimeout(r,2000));}}}
+const hash = bytes=>createHash('sha256').update(bytes).digest('hex');
+const index = JSON.parse(await get(BASE+'index.json'));
+const release='https://github.com/ch-bas/rocketbox-threejs/releases/download/v0.3.0/rocketbox-threejs-high.zip';
+const archive=await get(release);
+await writeFile('cache/high.zip',archive);
+execFileSync('unzip',['-q','-o','cache/high.zip','-d','cache/high']);
+async function scan(dir){const all=[];for(const d of await readdir(dir,{withFileTypes:true})){const p=path.join(dir,d.name);if(d.isDirectory())all.push(...await scan(p));else all.push(p);}return all;}
+const highFiles=await scan('cache/high');
+const highIndexPath=highFiles.find(p=>path.basename(p)==='index.json');
+if(!highIndexPath)throw Error('High quality pack missing manifest');
+const highIndex=JSON.parse(await readFile(highIndexPath));
+const checksums = new Map();
+for(const a of [...(index.avatars??[]),...(highIndex.avatars??[])])for(const level of Object.values(a.levels??{}))if(level.file)checksums.set(level.file,level.sha256);
+for(const a of index.animations?.files??[])checksums.set('animations/'+a.file,a.sha256);
+async function retrieve(file){if(!checksums.get(file))throw Error('Not in source manifest: '+file);const local=highFiles.find(p=>path.basename(p)===path.basename(file));const data=local?await readFile(local):await get(BASE+file);if(hash(data)!==checksums.get(file))throw Error('Source hash mismatch '+file);const dest=path.join('cache',path.basename(file));await writeFile(dest,data);return {dest,data};}
+const names=process.argv.slice(2).length?process.argv.slice(2):['Male_Adult_01','Female_Adult_01','Male_Adult_09','Female_Adult_15'];
+const animations={};const manifest=[];
+for(const gender of ['male','female']){
+  const file='animations/rocketbox-anims-'+gender+'.glb';
+  const source=await retrieve(file);
+  animations[gender]=await io.read(source.dest);
+}
+for(const name of names){
+ const gender=name.includes('Female')?'female':'male';
+ const file=name+'.high.glb';
+ const source=await retrieve(file);
+ const doc=await io.read(source.dest);
+ const root=doc.getRoot();
+ // Remove compression extensions after decoding and restore broadly supported PNG.
+ for(const texture of root.listTextures()){
+  if(texture.getMimeType()==='image/webp'){
+    texture.setImage(new Uint8Array(await sharp(texture.getImage()).png().toBuffer())).setMimeType('image/png');
+  }
+ }
+ for(const extension of root.listExtensionsUsed())if(['EXT_meshopt_compression','EXT_texture_webp','KHR_mesh_quantization'].includes(extension.extensionName)&&extension.extensionName!=='KHR_mesh_quantization')extension.dispose();
+ const src=animations[gender].getRoot();
+ const byName=new Map(root.listNodes().map(n=>[n.getName(),n]));
+ const buffer=root.listBuffers()[0]??doc.createBuffer();
+ const copied=new Map();
+ function accessor(a){
+  if(copied.has(a))return copied.get(a);
+  const out=doc.createAccessor(a.getName()).setType(a.getType()).setArray(a.getArray().slice()).setNormalized(a.getNormalized()).setBuffer(buffer);
+  copied.set(a,out);return out;
+ }
+ let totalTracks=0;const clips=[];
+ for(const original of src.listAnimations()){
+  const anim=doc.createAnimation(original.getName());let count=0;
+  for(const channel of original.listChannels()){
+   const target=byName.get(channel.getTargetNode()?.getName());
+   if(!target||!['translation','rotation','scale'].includes(channel.getTargetPath()))continue;
+   const old=channel.getSampler();
+   const sampler=doc.createAnimationSampler().setInput(accessor(old.getInput())).setOutput(accessor(old.getOutput())).setInterpolation(old.getInterpolation());
+   anim.addSampler(sampler);
+   anim.addChannel(doc.createAnimationChannel().setTargetNode(target).setTargetPath(channel.getTargetPath()).setSampler(sampler));
+   count++;
+  }
+  if(count<8)throw Error(name+' '+original.getName()+': too few matching tracks '+count);
+  clips.push({name:original.getName(),tracks:count});totalTracks+=count;
+ }
+ if(clips.length<20||root.listSkins().length===0)throw Error('Incomplete character '+name);
+ const output=path.join(assets,name+'.glb');
+ await doc.transform(dequantize());
+ await io.write(output,doc);
+ const bytes=await readFile(output);
+ manifest.push({name,scene:'res://assets/'+name+'.glb',license:'MIT - Microsoft Rocketbox',source:release+'#'+file,source_sha256:hash(source.data),sha256:hash(bytes),clips});
+ console.log('ROCKETBOX_READY',name,'clips',clips.length,'tracks',totalTracks,'bytes',bytes.length);
+}
+const license=await get('https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/LICENSE.md');
+await writeFile(assets+'/LICENSE-ROCKETBOX.md',license);
+await writeFile(assets+'/manifest.json',JSON.stringify(manifest,null,2));
