@@ -117,7 +117,6 @@ func setup_world() -> void:
 	e.background_mode = Environment.BG_SKY
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 0.75
-	e.reflected_light_source = Environment.REFLECTED_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	world.environment = e
 	add_child(world)
