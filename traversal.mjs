@@ -10,8 +10,8 @@ let docs;
 const norm=n=>n.toLowerCase().replace(/[^a-z0-9]/g,'');
 const normTarget=n=>norm(n).replace(/^bip01/,'');
 function role(n,target=false){
- let v=target?normTarget(n):norm(n).replace(/^(mixamorig|armature|bip01)/,'');
- const center={hips:'hips',hip:'hips',pelvis:'hips',spine:'spine1',spine1:target?'spine2':'spine1',spine01:'spine1',spine2:target?'spine3':'spine2',spine02:'spine2',spine3:'spine3',spine03:'spine3',chest:'spine2',upperchest:'spine3',neck:'neck',neck01:'neck',head:'head'};
+ let v=target?normTarget(n):norm(n).replace(/^(mixamorig|armature|bip01|def)/,'');
+ const center={hips:'hips',hip:'hips',pelvis:'hips',spine:'spine1',spine1:target?'spine2':'spine1',spine001:'spine1',spine002:'spine2',spine003:'spine3',spine01:'spine1',spine2:target?'spine3':'spine2',spine02:'spine2',spine3:'spine3',spine03:'spine3',chest:'spine2',upperchest:'spine3',neck:'neck',neck01:'neck',head:'head'};
  if(center[v])return center[v];
  let side='';
  if(target&&/^[lr]/.test(v)){side=v[0];v=v.slice(1);}
@@ -65,7 +65,7 @@ export async function addTraversal(targetDoc,io,get){
   jump_start:['Jump_Start','NinjaJump_Start'],
   jump_air:['Jump_Loop','Jump_Idle_Loop','NinjaJump_Idle_Loop'],
   jump_land:['Jump_Land','NinjaJump_Land'],
-  mantle:['ClimbUp_1m','Climb_Up_1m','ClimbUp1m']
+  mantle:['ClimbUp_1m','Climb_Up_1m','ClimbUp1m','ClimbUp_1m_RM']
  };
  const result=[];
  for(const [name,aliases] of Object.entries(specs)){
