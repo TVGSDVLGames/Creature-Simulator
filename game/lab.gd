@@ -543,7 +543,7 @@ func drop_item() -> void:
 	item.rotation=Vector3.ZERO
 	var body:=pickup_colliders[item] as StaticBody3D
 	var shape:=body.get_child(0) as CollisionShape3D
-	body.global_position=at+Vector3.UP*(shape.shape.size.y*0.5)
+	body.global_position=at+Vector3.UP*((shape.shape as BoxShape3D).size.y*0.5)
 	body.collision_layer=1
 	body.collision_mask=1
 	task_label.text="Crate dropped"
