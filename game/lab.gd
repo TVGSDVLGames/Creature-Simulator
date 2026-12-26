@@ -25,6 +25,7 @@ var pad_jump := false
 var pad_crouch := false
 var reached_mantle := false
 var jump_count := 0
+var jump_in_progress := false
 var landed_count := 0
 var sprint_seen := false
 var crouch_seen := false
@@ -380,6 +381,7 @@ func command(item: String) -> void:
 		"RESET":
 			clear_input()
 			player.position=Vector3(0,0.08,-2)
+			jump_in_progress=false
 			player.velocity=Vector3.ZERO
 			checkpoint=0
 			mantle_time=-1.0
@@ -528,8 +530,8 @@ func update_mantle(delta: float) -> void:
 	mantle_time+=delta
 	var t:=clampf(mantle_time/mantle_duration,0,1)
 	# Lift first, then move across the ledge; skeletal climb plays in sync.
-	var lift:=smoothstep(0.0,0.64,t)
-	var across:=smoothstep(0.28,0.98,t)
+	var lift:=smoothstep(0.0,0.56,t)
+	var across:=smoothstep(0.61,0.98,t)
 	var goal:=mantle_start.lerp(mantle_end,across)
 	goal.y=lerpf(mantle_start.y,mantle_end.y+0.10,lift)-0.10*smoothstep(0.8,1.0,t)
 	var motion:=goal-player.position
@@ -596,6 +598,7 @@ func _physics_process(delta: float) -> void:
 				airborne=true
 				air_time=0.0
 				jump_count+=1
+				jump_in_progress=true
 				play_clip("jump_start",1.0)
 				print("JUMP_OK")
 		var grounded:=player.is_on_floor()
@@ -609,7 +612,9 @@ func _physics_process(delta: float) -> void:
 			air_time+=delta
 			if player.is_on_floor() and air_time>0.1:
 				airborne=false
-				landed_count+=1
+				if jump_in_progress:
+					landed_count+=1
+					jump_in_progress=false
 				land_time=0.23
 				play_clip("jump_land",1.0)
 				print("LAND_OK")
