@@ -2,18 +2,24 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 const pin='0943055db6ec570bcef9f2c8b41c9e5467c808f9';
 const base='https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/'+pin+'/';
+async function getNative(get,url){
+ const alternatives=[url,'https://cdn.jsdelivr.net/gh/microsoft/Microsoft-Rocketbox@'+pin+'/'+url.slice(base.length),'https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/'+pin+'/'+url.slice(base.length)+'?raw=1'];
+ let last;
+ for(const candidate of alternatives){try{const bytes=await get(candidate);if(bytes.length>5000)return bytes;}catch(e){last=e;console.warn('Native download retry',candidate,String(e));}}
+ throw last??Error('Empty native animation');
+}
 export async function addNative(doc,io,get,gender){
  const prefix=gender==='female'?'f':'m';
  const name=gender==='female'?'Female_Adult_01':'Male_Adult_01';
  await mkdir('cache/native',{recursive:true});
  const ref='cache/native/'+name+'.fbx';
- await writeFile(ref,await get(base+'Assets/Avatars/Adults/'+name+'/Export/'+name+'.fbx'));
+ await writeFile(ref,await getNative(get,base+'Assets/Avatars/Adults/'+name+'/Export/'+name+'.fbx'));
  const root=doc.getRoot(),buffer=root.listBuffers()[0],map=new Map(root.listNodes().map(n=>[n.getName(),n]));
  const result=[];
  for(const [clip,id] of [['run','run_neutral_01'],['sprint','run_fast_01']]){
   const url=base+'Assets/Animations/all_animations_max_motextr_xy/'+prefix+'_'+id+'.max.fbx';
   const input='cache/native/'+clip+'.fbx',output='cache/native/'+clip+'.glb';
-  await writeFile(input,await get(url));
+  await writeFile(input,await getNative(get,url));
   execFileSync('python3',['convert_native.py','--','--input',input,'--rig',ref,'--name',clip,'--output',output,'--report','cache/native/'+clip+'.json'],{stdio:'inherit'});
   const src=await io.read(output);
   const original=src.getRoot().listAnimations()[0];

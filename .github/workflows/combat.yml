@@ -17,6 +17,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            cache
+            game/assets
+            game/environment
+          key: combat-source-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py') }}
       - name: Fetch authentic 2K rigged human assets
         run: |
           npm install --no-audit --no-fund
