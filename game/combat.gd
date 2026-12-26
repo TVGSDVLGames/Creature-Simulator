@@ -93,7 +93,7 @@ func contact(old: Vector3,now: Vector3) -> bool:
 	var face:=visual.global_basis.z.normalized()
 	if face.dot(to.normalized())<0.3:return false
 	for height in ([0.46,0.70,0.94,1.18,1.42,1.65] if clip in ["front_kick","roundhouse"] else [0.92,1.16,1.40,1.61]):
-		var center:=dummy.global_position+Vector3.UP*height
+		var center: Vector3=dummy.global_position+Vector3.UP*float(height)
 		var nearest:=Geometry3D.get_closest_point_to_segment(center,old,now)
 		if nearest.distance_to(center)>0.43:continue
 		var query:=PhysicsRayQueryParameters3D.create(nearest,center)
