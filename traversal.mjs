@@ -58,14 +58,17 @@ export async function addTraversal(targetDoc,io,get){
  const targetMap=new Map(targetNodes.map(n=>[role(n.getName(),true),n]).filter(x=>x[0]));
  console.log('TARGET_ROLES',JSON.stringify([...targetMap].map(([r,n])=>[r,n.getName()])));
  const specs={
-  run:['Jog_Fwd_Loop','Run_Fwd_Loop','Jog_Loop'],
-  sprint:['Sprint_Loop','Run_Loop'],
   crouch_idle:['Crouch_Idle_Loop'],
   crouch_walk:['Crouch_Fwd_Loop','Crouch_Walk_Loop'],
   jump_start:['Jump_Start','NinjaJump_Start'],
   jump_air:['Jump_Loop','Jump_Idle_Loop','NinjaJump_Idle_Loop'],
   jump_land:['Jump_Land','NinjaJump_Land'],
-  mantle:['ClimbUp_1m','Climb_Up_1m','ClimbUp1m','ClimbUp_1m_RM']
+  mantle:['ClimbUp_1m','Climb_Up_1m','ClimbUp1m','ClimbUp_1m_RM'],
+  roll:['Roll'],
+  punch:['Punch_Jab'],
+  punch_cross:['Punch_Cross'],
+  pickup:['PickUp_Table'],
+  carry:['Walk_Carry_Loop']
  };
  const result=[];
  for(const [name,aliases] of Object.entries(specs)){
@@ -127,6 +130,17 @@ export async function addTraversal(targetDoc,io,get){
    for(const [r,n] of pairs){
     const src=smap.get(r),delta=mul(sourceWorld(src),inv(restS.get(src)));
     desired.set(n,quat.normalize(Q(),mul(mul(mul(align,delta),alignInv),restT.get(n))));
+   }
+   // Correct actual limb direction, not just rest-rotation delta. A/T pose differences otherwise fold arms into torso.
+   const links={lupperarm:'lforearm',rupperarm:'rforearm',lforearm:'lhand',rforearm:'rhand',lthigh:'lcalf',rthigh:'rcalf',lcalf:'lfoot',rcalf:'rfoot'};
+   for(const [r,end] of Object.entries(links)){
+    const n=targetMap.get(r),child=targetMap.get(end),sn=smap.get(r),sc=smap.get(end);
+    if(!n||!child||!sn||!sc||!desired.has(n))continue;
+    const restDirection=vec3.subtract(V(),child.getWorldTranslation(),n.getWorldTranslation());
+    const localDirection=vec3.transformQuat(V(),restDirection,inv(restT.get(n)));
+    const predicted=vec3.normalize(V(),vec3.transformQuat(V(),localDirection,desired.get(n)));
+    const goal=vec3.normalize(V(),vec3.transformQuat(V(),vec3.subtract(V(),sourcePos(sc),sourcePos(sn)),align));
+    if(vec3.length(predicted)>0.9&&vec3.length(goal)>0.9)desired.set(n,quat.normalize(Q(),mul(quat.rotationTo(Q(),predicted,goal),desired.get(n))));
    }
    function targetWorld(n){if(!n)return Q();if(desired.has(n))return desired.get(n);return mul(targetWorld(getParent(n)),n.getRotation());}
    for(const [r,n] of pairs){

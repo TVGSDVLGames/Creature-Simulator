@@ -1,7 +1,7 @@
 name: Publish playable industrial yard
 on:
   push:
-    branches: [winterwood-traversal-web]
+    branches: [winterwood-action-web]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,6 +17,9 @@ jobs:
       - name: Fetch authentic 2K rigged human assets
         run: |
           npm install --no-audit --no-fund
+          python3 -m venv /tmp/bpy-env
+          source /tmp/bpy-env/bin/activate
+          pip install bpy==4.5.3
           node fetch.mjs Male_Adult_01
           python3 fetch_environment.py
       - name: Install Godot and non-threaded web templates
@@ -38,8 +41,25 @@ jobs:
         run: |
           xvfb-run -a godot --path game --rendering-method gl_compatibility -- --capture
           mkdir -p web
-          cp "$HOME/.local/share/godot/app_userdata/Winterwood Traversal Lab/yard.png" web/preview.png
+          cp "$HOME/.local/share/godot/app_userdata/Winterwood Action Lab/yard.png" web/preview.png
           test -s web/preview.png
+          xvfb-run -a godot --path game --rendering-method gl_compatibility -- --pose-sheet
+          mkdir -p web/poses
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          import pathlib
+          src=pathlib.Path.home()/".local/share/godot/app_userdata/Winterwood Action Lab"
+          for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry"]:
+              sheet=Image.new("RGB",(960,320))
+              for i in range(3):
+                  im=Image.open(src/f"pose_{clip}_{i}.png").convert("RGB")
+                  w,h=im.size
+                  im=im.crop((int(w*.32),int(h*.14),int(w*.68),int(h*.91)))
+                  im.thumbnail((320,294))
+                  sheet.paste(im,(i*320+(320-im.width)//2,24))
+              ImageDraw.Draw(sheet).text((12,5),clip,fill="white")
+              sheet.save("web/poses/"+clip+".jpg",quality=90)
+          PY
       - name: Export real Godot web build
         run: |
           godot --headless --path game --export-release Web "$PWD/web/index.html"
@@ -58,8 +78,8 @@ jobs:
           git config user.name "Winterwood Build"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f web
-          git commit -m "Publish Godot traversal lab [skip ci]"
-          git push origin HEAD:winterwood-traversal-web
+          git commit -m "Publish Godot action lab [skip ci]"
+          git push origin HEAD:winterwood-action-web
           HASH=$(git rev-parse HEAD)
           echo "PLAY_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/index.html"
           echo "SCREENSHOT_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/preview.png"
