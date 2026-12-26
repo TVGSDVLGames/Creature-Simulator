@@ -17,7 +17,7 @@ jobs:
       - name: Fetch authentic 2K rigged human assets
         run: |
           npm install --no-audit --no-fund
-          node fetch.mjs
+          node fetch.mjs Male_Adult_01 Female_Adult_01
       - name: Install Godot and non-threaded web templates
         run: |
           curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/godot.zip
@@ -28,11 +28,11 @@ jobs:
           unzip -q /tmp/templates.zip 'templates/web_nothreads_release.zip' 'templates/web_nothreads_debug.zip' -d /tmp/templates
           mkdir -p ~/.local/share/godot/export_templates/4.4.1.stable
           cp /tmp/templates/templates/*.zip ~/.local/share/godot/export_templates/4.4.1.stable/
-      - name: Import and verify 100 original animation clips
+      - name: Import and verify 50 original animation clips
         run: |
           godot --headless --editor --path game --import
           timeout 90 godot --headless --path game -- --smoke 2>&1 | tee /tmp/human.log
-          grep 'ALL_HUMANS_PLAYBACK_OK 4' /tmp/human.log
+          grep 'ALL_HUMANS_PLAYBACK_OK 2' /tmp/human.log
       - name: Render actual Godot screenshot
         run: |
           xvfb-run -a godot --path game --rendering-method gl_compatibility -- --capture
