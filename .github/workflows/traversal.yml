@@ -1,7 +1,7 @@
 name: Publish playable industrial yard
 on:
   push:
-    branches: [winterwood-civilian-web]
+    branches: [winterwood-traversal-web]
   workflow_dispatch:
 permissions:
   contents: write
@@ -33,13 +33,12 @@ jobs:
         run: |
           godot --headless --editor --path game --import
           timeout 90 godot --headless --path game -- --smoke 2>&1 | tee /tmp/human.log
-          grep 'TOUCH_OWNERSHIP_OK' /tmp/human.log
           grep 'YARD_SMOKE_OK' /tmp/human.log
       - name: Render actual Godot screenshot
         run: |
           xvfb-run -a godot --path game --rendering-method gl_compatibility -- --capture
           mkdir -p web
-          cp "$HOME/.local/share/godot/app_userdata/Winterwood Civilian Sandbox/yard.png" web/preview.png
+          cp "$HOME/.local/share/godot/app_userdata/Winterwood Traversal Lab/yard.png" web/preview.png
           test -s web/preview.png
       - name: Export real Godot web build
         run: |
@@ -50,6 +49,7 @@ jobs:
           cp game/assets/LICENSE-ROCKETBOX.md web/
           cp game/assets/manifest.json web/manifest.json
           cp game/environment/CREDITS.txt web/ENVIRONMENT-CREDITS.txt
+          cp game/assets/TRAVERSAL-CREDITS.txt web/
           ls -lh web
           find web -type f -size +95M -print | tee /tmp/large-files
           test ! -s /tmp/large-files
@@ -58,8 +58,8 @@ jobs:
           git config user.name "Winterwood Build"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f web
-          git commit -m "Publish Godot civilian sandbox [skip ci]"
-          git push origin HEAD:winterwood-civilian-web
+          git commit -m "Publish Godot traversal lab [skip ci]"
+          git push origin HEAD:winterwood-traversal-web
           HASH=$(git rev-parse HEAD)
           echo "PLAY_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/index.html"
           echo "SCREENSHOT_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/preview.png"

@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="Winterwood Civilian Sandbox"
+config/name="Winterwood Traversal Lab"
 run/main_scene="res://lab.tscn"
 [display]
 window/size/viewport_width=1280

@@ -1,0 +1,161 @@
+import { quat, vec3 } from 'gl-matrix';
+import { mkdir,writeFile,readdir } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+const sources=[
+ ['ual1','https://opengameart.org/sites/default/files/universal_animation_librarystandard.zip'],
+ ['ual2','https://opengameart.org/sites/default/files/universal_animation_library_2standard.zip']
+];
+let docs;
+const norm=n=>n.toLowerCase().replace(/[^a-z0-9]/g,'');
+const normTarget=n=>norm(n).replace(/^bip01/,'');
+function role(n,target=false){
+ let v=target?normTarget(n):norm(n).replace(/^(mixamorig|armature|bip01)/,'');
+ const center={hips:'hips',hip:'hips',pelvis:'hips',spine:'spine1',spine1:target?'spine2':'spine1',spine01:'spine1',spine2:target?'spine3':'spine2',spine02:'spine2',spine3:'spine3',spine03:'spine3',chest:'spine2',upperchest:'spine3',neck:'neck',neck01:'neck',head:'head'};
+ if(center[v])return center[v];
+ let side='';
+ if(target&&/^[lr]/.test(v)){side=v[0];v=v.slice(1);}
+ else if(v.startsWith('left')){side='l';v=v.slice(4)}
+ else if(v.startsWith('right')){side='r';v=v.slice(5)}
+ else if(/[lr]$/.test(v)){side=v.slice(-1);v=v.slice(0,-1)}
+ else if(/^[lr]/.test(v)){side=v[0];v=v.slice(1)}
+ if(!side)return '';
+ const limbs={clavicle:'shoulder',collar:'shoulder',shoulder:'shoulder',upperarm:'upperarm',arm:'upperarm',lowerarm:'forearm',forearm:'forearm',hand:'hand',wrist:'hand',thigh:'thigh',upleg:'thigh',upperleg:'thigh',calf:'calf',shin:'calf',leg:'calf',lowerleg:'calf',foot:'foot',ankle:'foot',toe:'toe',toe0:'toe',toebase:'toe',ball:'toe'};
+ return limbs[v]?side+limbs[v]:'';
+}
+async function scan(dir){const out=[];for(const d of await readdir(dir,{withFileTypes:true})){const p=path.join(dir,d.name);if(d.isDirectory())out.push(...await scan(p));else out.push(p)}return out}
+async function getDocs(io,get){
+ if(docs)return docs;
+ docs=[];
+ for(const [id,url] of sources){
+  const folder='cache/'+id;
+  await mkdir(folder,{recursive:true});
+  await writeFile(folder+'/source.zip',await get(url));
+  execFileSync('unzip',['-qo',folder+'/source.zip','-d',folder]);
+  const files=await scan(folder);
+  const file=files.find(p=>/UAL[12]_Standard\.glb$/i.test(p))??files.find(p=>/animationlibrary.*godot.*standard\.glb$/i.test(p))??files.find(p=>/animationlibrary.*godot.*standard\.gltf$/i.test(p))??files.find(p=>/\.glb$/i.test(p)&&/standard/i.test(p)&&!/\bRM\b|_RM|mannequin/i.test(path.basename(p)));
+  if(!file)throw Error('No original animation file '+id+' '+files.join(' '));
+  const doc=await io.read(file);
+  console.log('UAL_SOURCE',file,doc.getRoot().listAnimations().map(a=>a.getName()).join(','));
+  docs.push(doc);
+ }
+ return docs;
+}
+const Q=()=>quat.create(),V=()=>vec3.create();
+function getParent(n){return n.getParentNode()}
+function mul(a,b){return quat.multiply(Q(),a,b)}
+function inv(a){return quat.invert(Q(),a)}
+function evalTrack(s,t,type){
+ const input=s.getInput(),output=s.getOutput(),ts=input.getArray();let i=0;
+ while(i+1<ts.length&&ts[i+1]<t)i++;
+ const j=Math.min(i+1,ts.length-1),u=j===i?0:Math.max(0,Math.min(1,(t-ts[i])/(ts[j]-ts[i])));
+ const a=output.getElement(i,[]),b=output.getElement(j,[]);
+ return type==='rotation'?quat.normalize(Q(),quat.slerp(Q(),a,b,u)):vec3.lerp(V(),a,b,u);
+}
+export async function addTraversal(targetDoc,io,get){
+ const libraries=await getDocs(io,get),root=targetDoc.getRoot(),buffer=root.listBuffers()[0]??targetDoc.createBuffer();
+ const targetNodes=root.listSkins()[0].listJoints();
+ const targetMap=new Map(targetNodes.map(n=>[role(n.getName(),true),n]).filter(x=>x[0]));
+ console.log('TARGET_ROLES',JSON.stringify([...targetMap].map(([r,n])=>[r,n.getName()])));
+ const specs={
+  run:['Jog_Fwd_Loop','Run_Fwd_Loop','Jog_Loop'],
+  sprint:['Sprint_Loop','Run_Loop'],
+  crouch_idle:['Crouch_Idle_Loop'],
+  crouch_walk:['Crouch_Fwd_Loop','Crouch_Walk_Loop'],
+  jump_start:['Jump_Start','NinjaJump_Start'],
+  jump_air:['Jump_Loop','Jump_Idle_Loop','NinjaJump_Idle_Loop'],
+  jump_land:['Jump_Land','NinjaJump_Land'],
+  mantle:['ClimbUp_1m','Climb_Up_1m','ClimbUp1m']
+ };
+ const result=[];
+ for(const [name,aliases] of Object.entries(specs)){
+  let source,clip;
+  for(const lib of libraries){
+   clip=lib.getRoot().listAnimations().find(a=>aliases.some(x=>norm(x)===norm(a.getName())));
+   if(clip){source=lib;break;}
+  }
+  if(!clip)throw Error('No authored clip '+name+' '+aliases.join(','));
+  const nodes=source.getRoot().listNodes();
+  const joints=source.getRoot().listSkins()[0]?.listJoints()??nodes;
+  const smap=new Map(joints.map(n=>[role(n.getName()),n]).filter(x=>x[0]));
+  const pairs=[...targetMap].filter(([r])=>smap.has(r));
+  console.log('RETARGET_ROLES',name,JSON.stringify(pairs.map(([r,n])=>[r,smap.get(r).getName(),n.getName()])));
+  for(const req of ['hips','lupperarm','rupperarm','lthigh','rthigh','lcalf','rcalf','lfoot','rfoot'])if(!pairs.some(([r])=>r===req))throw Error('Missing required joint '+req+' '+JSON.stringify(joints.map(n=>n.getName())));
+  const channels=new Map();let duration=0;
+  for(const ch of clip.listChannels()){
+   const node=ch.getTargetNode(),type=ch.getTargetPath();
+   if(!['rotation','translation'].includes(type))continue;
+   if(!channels.has(node))channels.set(node,{});
+   channels.get(node)[type]=ch.getSampler();
+   duration=Math.max(duration,ch.getSampler().getInput().getMax([])[0]);
+  }
+  // World-space rest-pose delta, aligned by left/right shoulder axis.
+  const restS=new Map(),restT=new Map();
+  for(const n of nodes)restS.set(n,quat.normalize(Q(),n.getWorldRotation()));
+  for(const n of targetNodes)restT.set(n,quat.normalize(Q(),n.getWorldRotation()));
+  const shoulderAxis=(m)=>{const a=m.get('lupperarm').getWorldTranslation(),b=m.get('rupperarm').getWorldTranslation();const d=vec3.subtract(V(),a,b);d[1]=0;return vec3.normalize(d,d);};
+  const align=quat.rotationTo(Q(),shoulderAxis(smap),shoulderAxis(targetMap));
+  const alignInv=inv(align);
+  const frames=Math.max(2,Math.ceil(duration*30)+1),times=new Float32Array(frames);
+  const rotations=new Map(pairs.map(([r,n])=>[n,new Float32Array(frames*4)]));
+  const hipsT=targetMap.get('hips'),hipsS=smap.get('hips'),pos=new Float32Array(frames*3);
+  const srcRestHip=hipsS.getWorldTranslation(),tgtRestHip=hipsT.getWorldTranslation();
+  const scale=Math.max(0.2,Math.min(5,Math.abs(tgtRestHip[1]/Math.max(0.01,Math.abs(srcRestHip[1])))));
+  const invHipParent=inv(getParent(hipsT)?.getWorldRotation()??Q());
+  const hipsLocal=hipsT.getTranslation();
+  let firstHip=null;
+  for(let frame=0;frame<frames;frame++){
+   const t=duration*frame/(frames-1);times[frame]=t;
+   const sg=new Map(),sp=new Map();
+   function sourceWorld(n){
+    if(!n)return Q();
+    if(sg.has(n))return sg.get(n);
+    const ch=channels.get(n);
+    const local=ch?.rotation?evalTrack(ch.rotation,t,'rotation'):n.getRotation();
+    const q=quat.normalize(Q(),mul(sourceWorld(getParent(n)),local));sg.set(n,q);return q;
+   }
+   function sourcePos(n){
+    if(!n)return V();
+    if(sp.has(n))return sp.get(n);
+    const ch=channels.get(n);
+    const v=ch?.translation?evalTrack(ch.translation,t,'translation'):n.getTranslation();
+    const parent=getParent(n);
+    const scaled=vec3.multiply(V(),v,parent?.getWorldScale()??[1,1,1]);
+    const p=vec3.add(V(),sourcePos(parent),vec3.transformQuat(V(),scaled,sourceWorld(parent)));sp.set(n,p);return p;
+   }
+   const desired=new Map();
+   for(const [r,n] of pairs){
+    const src=smap.get(r),delta=mul(sourceWorld(src),inv(restS.get(src)));
+    desired.set(n,quat.normalize(Q(),mul(mul(mul(align,delta),alignInv),restT.get(n))));
+   }
+   function targetWorld(n){if(!n)return Q();if(desired.has(n))return desired.get(n);return mul(targetWorld(getParent(n)),n.getRotation());}
+   for(const [r,n] of pairs){
+    let local=quat.normalize(Q(),mul(inv(targetWorld(getParent(n))),desired.get(n)));
+    const a=rotations.get(n);
+    if(frame&&quat.dot(local,a.subarray((frame-1)*4,frame*4))<0)local=quat.scale(Q(),local,-1);
+    a.set(local,frame*4);
+   }
+   const h=sourcePos(hipsS);if(!firstHip)firstHip=vec3.clone(h);
+   const base=name.startsWith('crouch')?srcRestHip:firstHip;
+   let y=(h[1]-base[1])*scale;
+   // World movement is collision driven. Keep only modest animated hip bob.
+   if(name==='mantle')y=0;
+   y=Math.max(-0.55,Math.min(0.16,y));
+   const localDelta=vec3.transformQuat(V(),[0,y,0],invHipParent);
+   pos.set(vec3.add(V(),hipsLocal,localDelta),frame*3);
+  }
+  const animation=targetDoc.createAnimation(name);
+  const input=targetDoc.createAccessor(name+'_time').setType('SCALAR').setArray(times).setBuffer(buffer);
+  function track(n,kind,values,type){
+   const output=targetDoc.createAccessor(name+'_'+n.getName()+'_'+kind).setType(type).setArray(values).setBuffer(buffer);
+   const sample=targetDoc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+   animation.addSampler(sample).addChannel(targetDoc.createAnimationChannel().setTargetNode(n).setTargetPath(kind).setSampler(sample));
+  }
+  for(const [node,values] of rotations)track(node,'rotation',values,'VEC4');
+  track(hipsT,'translation',pos,'VEC3');
+  console.log('TRAVERSAL_IMPORTED',name,clip.getName(),pairs.length,'joints',duration);
+  result.push({name,source:'Quaternius '+clip.getName(),tracks:pairs.length+1,duration});
+ }
+ await writeFile('game/assets/TRAVERSAL-CREDITS.txt','Universal Animation Library 1 & 2, Quaternius / Gonzalo Furnier, CC0 1.0. Original Standard free packs: https://quaternius.com/packs/universalanimationlibrary.html and https://quaternius.com/packs/universalanimationlibrary2.html. Rest-pose retargeting and collision controller by Winterwood.\n');
+ return result;
+}

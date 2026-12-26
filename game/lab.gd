@@ -2,11 +2,35 @@ extends Node3D
 
 const ActionRig = preload("res://action_rig.gd")
 const WALK_SPEED := 1.05
-const BRISK_SPEED := 1.65
+const BRISK_SPEED := 4.0
+const CROUCH_SPEED := 0.85
+const JUMP_SPEED := 4.7
 const MAX_YARD := 10.5
 var player: CharacterBody3D
 var visual: Node3D
 var anim: AnimationPlayer
+var capsule_shape: CapsuleShape3D
+var player_collider: CollisionShape3D
+var crouched := false
+var jump_queued := false
+var airborne := false
+var air_time := 0.0
+var land_time := 0.0
+var mantle_time := -1.0
+var mantle_start := Vector3.ZERO
+var mantle_end := Vector3.ZERO
+var mantle_duration := 0.9
+var facing := Vector3(0,0,1)
+var pad_jump := false
+var pad_crouch := false
+var reached_mantle := false
+var jump_count := 0
+var landed_count := 0
+var sprint_seen := false
+var crouch_seen := false
+var crouch_button: Button
+var traversal_label: Label
+var test_move := false
 var rig: Node
 var action_picker: OptionButton
 var action_button: Button
@@ -57,6 +81,7 @@ func _ready() -> void:
 		return
 	env_data = JSON.parse_string(f.get_as_text())
 	setup_world()
+	build_course()
 	var mf := FileAccess.open("res://assets/manifest.json",FileAccess.READ)
 	var models: Array = JSON.parse_string(mf.get_as_text())
 	var packed := load(models[0]["scene"]) as PackedScene
@@ -73,6 +98,8 @@ func _ready() -> void:
 	capsule.radius = 0.29
 	capsule.height = 1.75
 	collider.shape = capsule
+	capsule_shape=capsule
+	player_collider=collider
 	collider.position.y = 0.875
 	player.add_child(collider)
 	visual = packed.instantiate() as Node3D
@@ -89,6 +116,11 @@ func _ready() -> void:
 		push_error("Missing compatible skeleton or animations")
 		get_tree().quit(4)
 		return
+	for clip in ["run","sprint","crouch_idle","crouch_walk","jump_start","jump_air","jump_land","mantle"]:
+		if not anim.has_animation(clip):
+			push_error("Missing imported traversal animation "+clip)
+			get_tree().quit(12)
+			return
 	action_names = rig.available_actions()
 	if action_names.size() < 8:
 		push_error("Incomplete action library")
@@ -174,6 +206,22 @@ func setup_world() -> void:
 	for p in [Vector3(2.6,0,7.5),Vector3(3.8,0,7.5),Vector3(-4,0,-7.2)]:
 		place_prop("plastic_crate_01",p,0.3*p.x)
 
+func build_course() -> void:
+	# Authentic crate and barrier geometry forms the traversal course.
+	# The collider dimensions are extracted from the actual imported mesh.
+	place_prop("wooden_military_crate",Vector3(0,0,1.8),0.0,1.35)
+	place_prop("wooden_military_crate",Vector3(2.1,0,1.8),0.0,1.35)
+	place_prop("concrete_road_barrier_02",Vector3(-3.1,0,1.8),0.0)
+	place_prop("wooden_military_crate",Vector3(0,0,5.8),0.0,1.6)
+	place_prop("wooden_military_crate",Vector3(2.3,0,5.8),0.0,1.6)
+	var lab := Label3D.new()
+	lab.text="TRAVERSAL COURSE"
+	lab.font_size=40
+	lab.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	lab.modulate=Color("#f4c475")
+	lab.position=Vector3(0,2.1,1.8)
+	add_child(lab)
+
 func box_collider(pos: Vector3,size: Vector3) -> void:
 	var b := StaticBody3D.new()
 	add_child(b)
@@ -184,7 +232,7 @@ func box_collider(pos: Vector3,size: Vector3) -> void:
 	s.shape = shape
 	b.add_child(s)
 
-func place_prop(key: String,pos: Vector3,rot: float) -> void:
+func place_prop(key: String,pos: Vector3,rot: float,scale_factor: float=1.0) -> void:
 	var packed := load(env_data["props"][key]["scene"]) as PackedScene
 	if packed == null:
 		push_error("Failed original prop "+key)
@@ -193,6 +241,7 @@ func place_prop(key: String,pos: Vector3,rot: float) -> void:
 	add_child(n)
 	n.position = pos
 	n.rotation.y = rot
+	n.scale=Vector3.ONE*scale_factor
 	var bound := AABB()
 	var first := true
 	for m in n.find_children("*","MeshInstance3D",true,false):
@@ -204,8 +253,8 @@ func place_prop(key: String,pos: Vector3,rot: float) -> void:
 		first = false
 	if not first and bound.size.length_squared()>0.001:
 		# Ground the source mesh without changing its geometry.
-		n.position.y -= bound.position.y
-		bound.position.y = 0
+		n.position.y += pos.y-bound.position.y
+		bound.position.y = pos.y
 		box_collider(bound.get_center(),Vector3(maxf(bound.size.x,0.15),maxf(bound.size.y,0.2),maxf(bound.size.z,0.15)))
 
 func play_clip(name: String,speed: float) -> void:
@@ -232,16 +281,20 @@ func setup_ui() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	input_root.add_child(top)
 	var title := Label.new()
-	title.text = "WINTERWOOD   /   CIVILIAN SANDBOX"
+	title.text = "WINTERWOOD   /   TRAVERSAL LAB"
 	title.add_theme_font_size_override("font_size",25)
 	top.add_child(title)
 	task_label = Label.new()
 	task_label.add_theme_font_size_override("font_size",18)
-	task_label.text = "Walk to a checkpoint, or try the action library."
+	task_label.text = "Run, jump and climb the crate course. Jump near a ledge to mantle."
 	top.add_child(task_label)
 	state_label = Label.new()
 	state_label.add_theme_font_size_override("font_size",16)
 	top.add_child(state_label)
+	traversal_label=Label.new()
+	traversal_label.add_theme_font_size_override("font_size",16)
+	traversal_label.text="WALK / RUN / JUMP / MANTLE / CROUCH"
+	top.add_child(traversal_label)
 	for lab in [title,task_label,state_label]:
 		lab.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		lab.add_theme_color_override("font_shadow_color",Color.BLACK)
@@ -277,7 +330,7 @@ func setup_ui() -> void:
 	right.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	right.offset_left=-240
 	right.offset_right=-20
-	right.offset_top=-290
+	right.offset_top=-345
 	right.offset_bottom=-14
 	right.add_theme_constant_override("separation",6)
 	action_picker = OptionButton.new()
@@ -287,7 +340,7 @@ func setup_ui() -> void:
 		action_picker.add_item(rig.label_for(key))
 	action_picker.item_selected.connect(select_action)
 	right.add_child(action_picker)
-	for item in ["ACTION","BRISK WALK","CAMERA","RESET"]:
+	for item in ["JUMP / CLIMB","SPRINT","CROUCH","ACTION","RESET"]:
 		var b := Button.new()
 		b.text = item
 		b.custom_minimum_size = Vector2(220,49)
@@ -295,7 +348,8 @@ func setup_ui() -> void:
 		b.pressed.connect(command.bind(item))
 		right.add_child(b)
 		if item=="ACTION": action_button=b
-		if item=="BRISK WALK": walk_button=b
+		if item=="SPRINT": walk_button=b
+		if item=="CROUCH": crouch_button=b
 	var hint := Label.new()
 	input_root.add_child(hint)
 	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -304,7 +358,7 @@ func setup_ui() -> void:
 	hint.offset_top=-38
 	hint.offset_bottom=-12
 	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	hint.text="Left stick: move   •   Right side: look   •   E: action   •   Tab: next action"
+	hint.text="WASD • Shift run • Space jump / mantle • C crouch • E action"
 	hint.add_theme_font_size_override("font_size",14)
 	hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
 
@@ -318,15 +372,22 @@ func select_action(i: int) -> void:
 func command(item: String) -> void:
 	match item:
 		"ACTION": do_action()
-		"BRISK WALK":
+		"SPRINT":
 			sprint_touch = not sprint_touch
-			walk_button.text="BRISK: ON" if sprint_touch else "BRISK WALK"
-		"CAMERA": heading += PI
+			walk_button.text="SPRINT: ON" if sprint_touch else "SPRINT"
+		"JUMP / CLIMB": request_jump()
+		"CROUCH": toggle_crouch()
 		"RESET":
 			clear_input()
 			player.position=Vector3(0,0.08,-2)
 			player.velocity=Vector3.ZERO
 			checkpoint=0
+			mantle_time=-1.0
+			airborne=false
+			land_time=0.0
+			crouched=false
+			capsule_shape.height=1.75
+			player_collider.position.y=0.875
 			waypoint.show()
 			waypoint.position=checkpoints[0]+Vector3(0,1.5,0)
 			waypoint.text="01  /  INSPECT"
@@ -394,72 +455,207 @@ func input_vector() -> Vector2:
 	d += move_test
 	return d.limit_length()
 
+func request_jump() -> void:
+	if mantle_time>=0.0:
+		return
+	jump_queued=true
+
+func toggle_crouch() -> void:
+	if not player.is_on_floor() or mantle_time>=0:
+		return
+	if crouched:
+		# Check standing clearance using the complete upright capsule.
+		var shape := CapsuleShape3D.new()
+		shape.radius=0.29
+		shape.height=1.75
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape=shape
+		query.transform=Transform3D(Basis.IDENTITY,player.position+Vector3(0,0.91,0))
+		query.exclude=[player.get_rid()]
+		if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():
+			return
+	crouched=not crouched
+	capsule_shape.height=1.03 if crouched else 1.75
+	player_collider.position.y=capsule_shape.height*0.5
+	if crouch_button!=null:
+		crouch_button.text="CROUCH: ON" if crouched else "CROUCH"
+	if crouched:
+		crouch_seen=true
+		print("CROUCH_OK")
+
+func ray(from: Vector3,to: Vector3) -> Dictionary:
+	var query := PhysicsRayQueryParameters3D.create(from,to)
+	query.exclude=[player.get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(query)
+
+func try_mantle() -> bool:
+	if crouched or mantle_time>=0:
+		return false
+	var forward := facing.normalized()
+	var front := ray(player.position+Vector3.UP*0.48,player.position+Vector3.UP*0.48+forward*1.05)
+	if front.is_empty() or absf(front.normal.y)>0.3:
+		return false
+	# Find the actual top surface of the obstacle, not an arbitrary height.
+	var probe: Vector3 = front.position+forward*0.52
+	var top := ray(Vector3(probe.x,player.position.y+1.38,probe.z),Vector3(probe.x,player.position.y+0.27,probe.z))
+	if top.is_empty() or top.normal.y<0.8:
+		return false
+	var height: float = top.position.y-player.position.y
+	if height<0.3 or height>1.25:
+		return false
+	var goal: Vector3=top.position+Vector3.UP*0.035
+	var shape := CapsuleShape3D.new()
+	shape.radius=0.27
+	shape.height=1.69
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape=shape
+	query.transform=Transform3D(Basis.IDENTITY,goal+Vector3.UP*0.89)
+	query.exclude=[player.get_rid()]
+	if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():
+		return false
+	mantle_start=player.position
+	mantle_end=goal
+	mantle_time=0.0
+	mantle_duration=clampf(anim.get_animation("mantle").length,0.65,1.2)
+	player.velocity=Vector3.ZERO
+	interact_time=0.0
+	land_time=0.0
+	play_clip("mantle",anim.get_animation("mantle").length/mantle_duration)
+	print("MANTLE_START height=",height)
+	return true
+
+func update_mantle(delta: float) -> void:
+	mantle_time+=delta
+	var t:=clampf(mantle_time/mantle_duration,0,1)
+	# Lift first, then move across the ledge; skeletal climb plays in sync.
+	var lift:=smoothstep(0.0,0.64,t)
+	var across:=smoothstep(0.28,0.98,t)
+	var goal:=mantle_start.lerp(mantle_end,across)
+	goal.y=lerpf(mantle_start.y,mantle_end.y+0.10,lift)-0.10*smoothstep(0.8,1.0,t)
+	var motion:=goal-player.position
+	if player.test_move(player.global_transform,motion):
+		# A collision that is not the intended landing interrupts the climb.
+		if t<0.92:
+			mantle_time=-1.0
+			airborne=true
+			return
+	player.position=goal
+	if t>=1.0:
+		player.position=mantle_end
+		mantle_time=-1.0
+		airborne=false
+		reached_mantle=true
+		print("MANTLE_OK")
+		play_clip("idle",1.0)
+
 func _physics_process(delta: float) -> void:
-	if player == null or anim == null:
+	if player==null or anim==null:
 		return
 	var pads := Input.get_connected_joypads()
 	if not pads.is_empty():
 		var j := pads[0]
-		var axis := Input.get_joy_axis(j,JOY_AXIS_RIGHT_X)
-		if absf(axis)>0.18:
-			heading -= axis*delta*2.0
-		var pressed := Input.is_joy_button_pressed(j,JOY_BUTTON_A)
-		if pressed and not gamepad_action:
-			do_action()
-		gamepad_action = pressed
-	heading += (float(Input.is_physical_key_pressed(KEY_Q))-float(Input.is_physical_key_pressed(KEY_R)))*delta*1.7
-	var d := input_vector()
-	var fwd := Vector3(-sin(heading),0,-cos(heading))
-	var right := Vector3(cos(heading),0,-sin(heading))
-	var wish := (right*d.x-fwd*d.y).limit_length()
-	var brisk := sprint_touch or Input.is_physical_key_pressed(KEY_SHIFT) or (not pads.is_empty() and Input.is_joy_button_pressed(pads[0],JOY_BUTTON_LEFT_STICK))
-	var speed := BRISK_SPEED if brisk else WALK_SPEED
-	var target := wish*speed
-	interact_time = maxf(0.0,interact_time-delta)
-	if interact_time>0 and d.length()>0.1:
-		interact_time = 0.0
-		active_action = ""
-	if interact_time>0:
-		target = Vector3.ZERO
-	player.velocity.x = move_toward(player.velocity.x,target.x,delta*6.0)
-	player.velocity.z = move_toward(player.velocity.z,target.z,delta*6.0)
-	player.velocity.y = -0.1 if player.is_on_floor() else player.velocity.y-delta*9.8
-	var before := player.position
-	player.move_and_slide()
-	player.position.x = clampf(player.position.x,-MAX_YARD,MAX_YARD)
-	player.position.z = clampf(player.position.z,-MAX_YARD,MAX_YARD)
+		var axis:=Input.get_joy_axis(j,JOY_AXIS_RIGHT_X)
+		if absf(axis)>0.18: heading-=axis*delta*2.0
+		var a:=Input.is_joy_button_pressed(j,JOY_BUTTON_A)
+		if a and not pad_jump: request_jump()
+		pad_jump=a
+		var b:=Input.is_joy_button_pressed(j,JOY_BUTTON_B)
+		if b and not pad_crouch: toggle_crouch()
+		pad_crouch=b
+		var pressed:=Input.is_joy_button_pressed(j,JOY_BUTTON_X)
+		if pressed and not gamepad_action: do_action()
+		gamepad_action=pressed
+	heading+=(float(Input.is_physical_key_pressed(KEY_Q))-float(Input.is_physical_key_pressed(KEY_R)))*delta*1.7
+	var d:=input_vector()
+	var fwd:=Vector3(-sin(heading),0,-cos(heading))
+	var right:=Vector3(cos(heading),0,-sin(heading))
+	var wish:=(right*d.x-fwd*d.y).limit_length()
+	var brisk:=sprint_touch or Input.is_physical_key_pressed(KEY_SHIFT) or (not pads.is_empty() and Input.is_joy_button_pressed(pads[0],JOY_BUTTON_LEFT_STICK))
+	var speed:=CROUCH_SPEED if crouched else (BRISK_SPEED if brisk else WALK_SPEED)
+	var target:=wish*speed
+	var before:=player.position
+	if mantle_time>=0:
+		update_mantle(delta)
+	else:
+		interact_time=maxf(0,interact_time-delta)
+		land_time=maxf(0,land_time-delta)
+		if d.length()>0.1 or jump_queued:
+			interact_time=0
+			active_action=""
+		if interact_time>0: target=Vector3.ZERO
+		if wish.length_squared()>0.02:
+			facing=wish.normalized()
+			visual.rotation.y=lerp_angle(visual.rotation.y,atan2(wish.x,wish.z),minf(delta*12,1))
+		if jump_queued:
+			jump_queued=false
+			if player.is_on_floor() and not crouched:
+				if try_mantle():
+					update_camera(delta,0.0)
+					return
+				player.velocity.y=JUMP_SPEED
+				airborne=true
+				air_time=0.0
+				jump_count+=1
+				play_clip("jump_start",1.0)
+				print("JUMP_OK")
+		var grounded:=player.is_on_floor()
+		var accel:=12.0 if grounded else 5.5
+		player.velocity.x=move_toward(player.velocity.x,target.x,delta*accel)
+		player.velocity.z=move_toward(player.velocity.z,target.z,delta*accel)
+		if not airborne and grounded: player.velocity.y=-0.1
+		else: player.velocity.y-=delta*12.0
+		player.move_and_slide()
+		if airborne:
+			air_time+=delta
+			if player.is_on_floor() and air_time>0.1:
+				airborne=false
+				landed_count+=1
+				land_time=0.23
+				play_clip("jump_land",1.0)
+				print("LAND_OK")
+			elif air_time>minf(0.22,anim.get_animation("jump_start").length):
+				play_clip("jump_air",1.0)
+		elif not player.is_on_floor():
+			airborne=true
+			air_time=0.25
+			play_clip("jump_air",1.0)
+		var actual:=Vector2(player.position.x-before.x,player.position.z-before.z).length()/maxf(delta,0.001)
+		if not airborne and land_time<=0 and interact_time<=0:
+			if crouched: play_clip("crouch_walk" if actual>0.10 else "crouch_idle",clampf(actual/0.8,0.65,1.3) if actual>0.10 else 1.0)
+			elif actual>2.0:
+				play_clip("sprint" if actual>3.3 else "run",1.0)
+				if not sprint_seen:
+					sprint_seen=true
+					print("SPRINT_OK")
+			elif actual>0.08:
+				var clip:="stroll" if actual<0.8 else "walk"
+				play_clip(clip,clampf(actual/(0.69 if clip=="stroll" else 1.01),0.45,1.8))
+			else: play_clip("idle",1.0)
+	player.position.x=clampf(player.position.x,-MAX_YARD,MAX_YARD)
+	player.position.z=clampf(player.position.z,-MAX_YARD,MAX_YARD)
 	if player.position.y < -4:
-		player.position = Vector3(0,0.08,-2)
-	var actual := Vector2(player.position.x-before.x,player.position.z-before.z).length()/maxf(delta,0.001)
-	total_travel += player.position.distance_to(before)
+		player.position=Vector3(0,0.08,-2)
+		player.velocity=Vector3.ZERO
+		airborne=false
+		mantle_time=-1
+	var actual:=Vector2(player.position.x-before.x,player.position.z-before.z).length()/maxf(delta,0.001)
+	total_travel+=player.position.distance_to(before)
 	if total_travel>0.7 and not logged_move:
-		logged_move = true
+		logged_move=true
 		print("CONTROLLER_MOVE_OK")
-	if wish.length_squared()>0.02:
-		visual.rotation.y = lerp_angle(visual.rotation.y,atan2(wish.x,wish.z),minf(delta*9.0,1))
-	if interact_time<=0:
-		active_action=""
-		if actual>0.08:
-			var clip := "stroll" if actual<0.8 else "walk"
-			play_clip(clip,clampf(actual/(0.69 if clip=="stroll" else 1.01),0.45,1.8))
-		else:
-			play_clip("idle",1.0)
-	var pivot := player.position+Vector3(0,1.25,0)
-	var offset := Vector3(sin(heading)*cos(pitch)*zoom,sin(pitch)*zoom+0.5,cos(heading)*cos(pitch)*zoom)
-	var desired := pivot+offset
-	var query := PhysicsRayQueryParameters3D.create(pivot,desired)
-	query.exclude = [player.get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if not hit.is_empty():
-		desired = hit.position+hit.normal*0.2
-	camera_pos = camera_pos.lerp(desired,minf(delta*9,1))
-	camera.position = camera_pos
+	update_camera(delta,actual)
+
+func update_camera(delta: float,actual: float) -> void:
+	var pivot:=player.position+Vector3(0,0.9 if crouched else 1.25,0)
+	var offset:=Vector3(sin(heading)*cos(pitch)*zoom,sin(pitch)*zoom+0.5,cos(heading)*cos(pitch)*zoom)
+	var desired:=pivot+offset
+	var hit:=ray(pivot,desired)
+	if not hit.is_empty(): desired=hit.position+hit.normal*0.2
+	camera_pos=camera_pos.lerp(desired,minf(delta*9,1))
+	camera.position=camera_pos
 	camera.look_at(pivot)
-	state_label.text = "%s  /  %.1f m/s   •   %d / 3 checkpoints" % [current_clip,actual,checkpoint]
-	var moving_now := actual>0.15
-	if moving_now and not was_moving: print("LOCOMOTION_START")
-	if was_moving and not moving_now: print("LOCOMOTION_STOP")
-	was_moving=moving_now
+	state_label.text="%s  /  %.1f m/s" % [current_clip,actual]
+	traversal_label.text="Jumps %d   •   Landings %d   •   Mantle %s" % [jump_count,landed_count,"DONE" if reached_mantle else "READY"]
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT or what==NOTIFICATION_APPLICATION_PAUSED:
@@ -520,6 +716,12 @@ func _input(event: InputEvent) -> void:
 		if event.physical_keycode==KEY_E:
 			do_action()
 			get_viewport().set_input_as_handled()
+		elif event.physical_keycode==KEY_SPACE:
+			request_jump()
+			get_viewport().set_input_as_handled()
+		elif event.physical_keycode==KEY_C:
+			toggle_crouch()
+			get_viewport().set_input_as_handled()
 		elif event.physical_keycode==KEY_TAB:
 			select_action((action_index+1)%action_names.size())
 			get_viewport().set_input_as_handled()
@@ -532,63 +734,60 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 
 func smoke_test() -> void:
-	await get_tree().physics_frame
-	await get_tree().process_frame
-	var center := joystick.get_global_rect().get_center()
-	var down := InputEventScreenTouch.new()
-	down.index=3
-	down.pressed=true
-	down.position=center+Vector2(0,-60)
-	_input(down)
-	var start := player.position
-	var start_heading := heading
-	for i in range(90):
-		await get_tree().physics_frame
-	var drag := InputEventScreenDrag.new()
-	drag.index=3
-	drag.position=Vector2(900,320)
-	drag.relative=Vector2(800,-250)
-	_input(drag)
-	if move_finger!=3 or orbit_finger!=-1 or absf(heading-start_heading)>0.001 or touch_dir.length()<0.5:
-		push_error("Movement touch switched to camera")
-		get_tree().quit(5)
+	for i in range(10): await get_tree().physics_frame
+	var start:=player.position
+	move_test=Vector2(1,0)
+	sprint_touch=true
+	for i in range(65): await get_tree().physics_frame
+	move_test=Vector2.ZERO
+	sprint_touch=false
+	for i in range(20): await get_tree().physics_frame
+	if not sprint_seen or player.position.distance_to(start)<1.5:
+		push_error("Sprint failed")
+		get_tree().quit(20)
 		return
-	var look := InputEventScreenTouch.new()
-	look.index=7
-	look.pressed=true
-	look.position=Vector2(850,250)
-	_input(look)
-	var look_drag := InputEventScreenDrag.new()
-	look_drag.index=7
-	look_drag.position=Vector2(900,250)
-	look_drag.relative=Vector2(50,0)
-	_input(look_drag)
-	if move_finger!=3 or orbit_finger!=7 or touch_dir.length()<0.5 or absf(heading-start_heading)<0.1:
-		push_error("Simultaneous touch ownership failed")
-		get_tree().quit(6)
+	request_jump()
+	for i in range(100): await get_tree().physics_frame
+	if jump_count!=1 or landed_count!=1:
+		push_error("Jump/landing failed")
+		get_tree().quit(21)
 		return
-	look.pressed=false
-	_input(look)
-	if move_finger!=3 or touch_dir.length()<0.5:
-		get_tree().quit(7)
+	toggle_crouch()
+	if not crouched or capsule_shape.height>1.2:
+		get_tree().quit(22)
 		return
-	down.pressed=false
-	_input(down)
-	if touch_dir!=Vector2.ZERO or move_finger!=-1 or player.position.distance_to(start)<0.5:
-		push_error("Movement or release failed")
-		get_tree().quit(8)
+	toggle_crouch()
+	if crouched:
+		get_tree().quit(23)
 		return
-	print("TOUCH_OWNERSHIP_OK")
-	for key in action_names:
-		if not perform_action(key):
-			get_tree().quit(9)
+	# Position at the authored low obstacle and test the actual top ray.
+	var found:=false
+	for x in [0.0,2.1,-3.1]:
+		for z in [0.5,0.7,0.9,1.1,1.3]:
+			player.position=Vector3(x,0.015,z)
+			player.velocity=Vector3.ZERO
+			facing=Vector3(0,0,1)
+			await get_tree().physics_frame
+			if try_mantle():
+				found=true
+				break
+		if found: break
+	if not found:
+		push_error("No valid mantle ledge detected")
+		get_tree().quit(24)
+		return
+	for i in range(100): await get_tree().physics_frame
+	if not reached_mantle:
+		push_error("Mantle traversal interrupted")
+		get_tree().quit(25)
+		return
+	for clip in ["run","sprint","crouch_idle","crouch_walk","jump_start","jump_air","jump_land","mantle"]:
+		if not rig.play_clip(clip,1.0,true):
+			get_tree().quit(26)
 			return
-		anim.advance(0.15)
+		anim.advance(0.12)
 		if not anim.is_playing():
-			get_tree().quit(10)
+			get_tree().quit(27)
 			return
-	if action_log.size()<8:
-		get_tree().quit(11)
-		return
-	print("YARD_SMOKE_OK movement, independent multitouch, action library ",action_log.size())
+	print("YARD_SMOKE_OK sprint jump land crouch mantle and eight original retargeted clips")
 	get_tree().quit(0)

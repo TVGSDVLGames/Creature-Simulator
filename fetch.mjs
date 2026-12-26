@@ -1,3 +1,4 @@
+import { addTraversal } from './traversal.mjs';
 import { NodeIO } from '@gltf-transform/core';
 import { dequantize } from '@gltf-transform/functions';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -82,6 +83,8 @@ for(const name of names){
   clips.push({name:original.getName(),tracks:count});totalTracks+=count;
  }
  if(clips.length<20||root.listSkins().length===0)throw Error('Incomplete character '+name);
+ const extra=await addTraversal(doc,io,get);
+ clips.push(...extra);
  const output=path.join(assets,name+'.glb');
  await doc.transform(dequantize());
  await io.write(output,doc);
