@@ -1,0 +1,188 @@
+[
+  {
+    "name": "Male_Adult_01",
+    "scene": "res://assets/Male_Adult_01.glb",
+    "license": "MIT - Microsoft Rocketbox",
+    "source": "https://github.com/ch-bas/rocketbox-threejs/releases/download/v0.3.0/rocketbox-threejs-high.zip#Male_Adult_01.high.glb",
+    "source_sha256": "a3deef3473004fa7f2d2e34d5849b3d94b33171c384afc8ac2b622e02fbdafe7",
+    "sha256": "a05884cb558e8180fc623ec50356458d42dc822a16f6a49b6fb6b00ca07e1b51",
+    "clips": [
+      {
+        "name": "idle",
+        "tracks": 56
+      },
+      {
+        "name": "idle_breathe",
+        "tracks": 53
+      },
+      {
+        "name": "idle_look_around",
+        "tracks": 58
+      },
+      {
+        "name": "yawn",
+        "tracks": 58
+      },
+      {
+        "name": "walk",
+        "tracks": 53
+      },
+      {
+        "name": "stroll",
+        "tracks": 55
+      },
+      {
+        "name": "walk_start",
+        "tracks": 55
+      },
+      {
+        "name": "walk_stop",
+        "tracks": 55
+      },
+      {
+        "name": "turn_left_90",
+        "tracks": 55
+      },
+      {
+        "name": "turn_right_90",
+        "tracks": 56
+      },
+      {
+        "name": "sit_down_chair",
+        "tracks": 56
+      },
+      {
+        "name": "sit_chair_idle",
+        "tracks": 57
+      },
+      {
+        "name": "stand_up_chair",
+        "tracks": 55
+      },
+      {
+        "name": "sit_down_table",
+        "tracks": 57
+      },
+      {
+        "name": "sit_table_idle",
+        "tracks": 57
+      },
+      {
+        "name": "stand_up_table",
+        "tracks": 56
+      },
+      {
+        "name": "talk",
+        "tracks": 59
+      },
+      {
+        "name": "listen",
+        "tracks": 58
+      },
+      {
+        "name": "wave",
+        "tracks": 57
+      },
+      {
+        "name": "phone_talk",
+        "tracks": 59
+      },
+      {
+        "name": "phone_text",
+        "tracks": 57
+      },
+      {
+        "name": "drink",
+        "tracks": 58
+      },
+      {
+        "name": "newspaper",
+        "tracks": 57
+      },
+      {
+        "name": "knock_door",
+        "tracks": 57
+      },
+      {
+        "name": "work_table",
+        "tracks": 57
+      },
+      {
+        "name": "crouch_idle",
+        "source": "Quaternius Crouch_Idle_Loop",
+        "tracks": 23,
+        "duration": 2.933333396911621
+      },
+      {
+        "name": "crouch_walk",
+        "source": "Quaternius Crouch_Fwd_Loop",
+        "tracks": 23,
+        "duration": 2
+      },
+      {
+        "name": "jump_start",
+        "source": "Quaternius Jump_Start",
+        "tracks": 23,
+        "duration": 1.3333333730697632
+      },
+      {
+        "name": "jump_air",
+        "source": "Quaternius Jump_Loop",
+        "tracks": 23,
+        "duration": 2.5
+      },
+      {
+        "name": "jump_land",
+        "source": "Quaternius Jump_Land",
+        "tracks": 23,
+        "duration": 1.2666666507720947
+      },
+      {
+        "name": "mantle",
+        "source": "Quaternius ClimbUp_1m_RM",
+        "tracks": 23,
+        "duration": 0.6666666865348816
+      },
+      {
+        "name": "roll",
+        "source": "Quaternius Roll",
+        "tracks": 23,
+        "duration": 1.4666666984558105
+      },
+      {
+        "name": "punch",
+        "source": "Quaternius Punch_Jab",
+        "tracks": 23,
+        "duration": 0.8666666746139526
+      },
+      {
+        "name": "punch_cross",
+        "source": "Quaternius Punch_Cross",
+        "tracks": 23,
+        "duration": 1
+      },
+      {
+        "name": "pickup",
+        "source": "Quaternius PickUp_Table",
+        "tracks": 23,
+        "duration": 0.8333333134651184
+      },
+      {
+        "name": "carry",
+        "source": "Quaternius Walk_Carry_Loop",
+        "tracks": 23,
+        "duration": 2
+      },
+      {
+        "name": "run",
+        "tracks": 81,
+        "source": "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/0943055db6ec570bcef9f2c8b41c9e5467c808f9/Assets/Animations/all_animations_max_motextr_xy/m_run_neutral_01.max.fbx"
+      },
+      {
+        "name": "sprint",
+        "tracks": 81,
+        "source": "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/0943055db6ec570bcef9f2c8b41c9e5467c808f9/Assets/Animations/all_animations_max_motextr_xy/m_run_fast_01.max.fbx"
+      }
+    ]
+  }
+]
