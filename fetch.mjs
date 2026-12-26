@@ -30,10 +30,8 @@ const checksums = new Map();
 for(const a of [...(index.avatars??[]),...(highIndex.avatars??[])])for(const level of Object.values(a.levels??{}))if(level.file)checksums.set(level.file,level.sha256);
 for(const a of index.animations?.files??[])checksums.set('animations/'+a.file,a.sha256);
 async function retrieve(file){if(!checksums.get(file))throw Error('Not in source manifest: '+file);const local=highFiles.find(p=>path.basename(p)===path.basename(file));const data=local?await readFile(local):await get(BASE+file);if(hash(data)!==checksums.get(file))throw Error('Source hash mismatch '+file);const dest=path.join('cache',path.basename(file));await writeFile(dest,data);return {dest,data};}
-const available=highFiles.map(p=>path.basename(p)).filter(n=>n.endsWith('.high.glb'));
-const selected=available.find(n=>/^Military_Male_01\.high\.glb$/i.test(n))??available.find(n=>/^(Military|Security)_Male_.*\.high\.glb$/i.test(n))??'Male_Adult_01.high.glb';
-const names=[selected.replace('.high.glb','')];
-console.log('Selected',names[0]);
+const names=process.argv.slice(2).length?process.argv.slice(2):['Male_Adult_01'];
+console.log('Selected',names);
 const animations={};const manifest=[];
 for(const gender of ['male','female']){
   const file='animations/rocketbox-anims-'+gender+'.glb';
@@ -71,7 +69,7 @@ for(const name of names){
    const old=channel.getSampler();
    let output=accessor(old.getOutput());
    if(['walk','stroll','walk_start','walk_stop'].includes(original.getName()) && /pelvis/i.test(target.getName()) && channel.getTargetPath()==='translation'){
-    const values=new Float32Array(old.getOutput().getArray());const x=values[0],z=values[2];
+    const srcAccessor=old.getOutput();const raw=srcAccessor.getArray();const values=new Float32Array(raw.length);for(let k=0;k<srcAccessor.getCount();k++){const v=srcAccessor.getElement(k,[]);for(let j=0;j<3;j++)values[k*3+j]=v[j];}const x=values[0],z=values[2];
     for(let k=0;k<values.length;k+=3){values[k]=x;values[k+2]=z;}
     output=doc.createAccessor('InPlacePelvis').setType('VEC3').setArray(values).setBuffer(buffer);
    }

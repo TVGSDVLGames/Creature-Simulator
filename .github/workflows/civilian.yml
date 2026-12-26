@@ -1,7 +1,7 @@
 name: Publish playable industrial yard
 on:
   push:
-    branches: [winterwood-yard-web]
+    branches: [winterwood-civilian-web]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,7 +17,7 @@ jobs:
       - name: Fetch authentic 2K rigged human assets
         run: |
           npm install --no-audit --no-fund
-          node fetch.mjs
+          node fetch.mjs Male_Adult_01
           python3 fetch_environment.py
       - name: Install Godot and non-threaded web templates
         run: |
@@ -33,12 +33,13 @@ jobs:
         run: |
           godot --headless --editor --path game --import
           timeout 90 godot --headless --path game -- --smoke 2>&1 | tee /tmp/human.log
+          grep 'TOUCH_OWNERSHIP_OK' /tmp/human.log
           grep 'YARD_SMOKE_OK' /tmp/human.log
       - name: Render actual Godot screenshot
         run: |
           xvfb-run -a godot --path game --rendering-method gl_compatibility -- --capture
           mkdir -p web
-          cp "$HOME/.local/share/godot/app_userdata/Winterwood Industrial Yard/yard.png" web/preview.png
+          cp "$HOME/.local/share/godot/app_userdata/Winterwood Civilian Sandbox/yard.png" web/preview.png
           test -s web/preview.png
       - name: Export real Godot web build
         run: |
@@ -57,8 +58,8 @@ jobs:
           git config user.name "Winterwood Build"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f web
-          git commit -m "Publish Godot industrial yard [skip ci]"
-          git push origin HEAD:winterwood-yard-web
+          git commit -m "Publish Godot civilian sandbox [skip ci]"
+          git push origin HEAD:winterwood-civilian-web
           HASH=$(git rev-parse HEAD)
           echo "PLAY_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/index.html"
           echo "SCREENSHOT_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/preview.png"

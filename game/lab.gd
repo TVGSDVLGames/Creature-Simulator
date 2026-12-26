@@ -1,15 +1,29 @@
 extends Node3D
 
+const ActionRig = preload("res://action_rig.gd")
 const WALK_SPEED := 1.05
 const BRISK_SPEED := 1.65
 const MAX_YARD := 10.5
 var player: CharacterBody3D
 var visual: Node3D
 var anim: AnimationPlayer
+var rig: Node
+var action_picker: OptionButton
+var action_button: Button
+var walk_button: Button
+var input_root: Control
+var action_names: Array[String] = []
+var action_index := 0
+var active_action := ""
+var mouse_move := false
+var mouse_orbit := false
+var capture_mode := "" 
+var action_log := {}
+var was_moving := false
 var camera: Camera3D
 var heading := PI
-var pitch := 0.25
-var zoom := 4.8
+var pitch := 0.22
+var zoom := 3.8
 var camera_pos := Vector3.ZERO
 var state_label: Label
 var task_label: Label
@@ -69,16 +83,17 @@ func _ready() -> void:
 		get_tree().quit(3)
 		return
 	anim = aps[0] as AnimationPlayer
-	for clip in ["idle","walk","stroll","wave","knock_door"]:
-		if not anim.has_animation(clip):
-			push_error("Missing original clip "+clip)
-			get_tree().quit(4)
-			return
-	for clip in anim.get_animation_list():
-		if clip in [&"idle",&"walk",&"stroll",&"idle_breathe",&"idle_look_around"]:
-			anim.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-		else:
-			anim.get_animation(clip).loop_mode = Animation.LOOP_NONE
+	rig = ActionRig.new()
+	add_child(rig)
+	if not rig.bind(visual):
+		push_error("Missing compatible skeleton or animations")
+		get_tree().quit(4)
+		return
+	action_names = rig.available_actions()
+	if action_names.size() < 8:
+		push_error("Incomplete action library")
+		get_tree().quit(4)
+		return
 	waypoint = Label3D.new()
 	waypoint.text = "01  /  INSPECT"
 	waypoint.font_size = 42
@@ -98,6 +113,7 @@ func _ready() -> void:
 	camera.position = camera_pos
 	camera.look_at(player.position+Vector3(0,1.05,0))
 	setup_ui()
+	select_action(0)
 	play_clip("idle",1.0)
 	print("YARD_READY ",models[0]["name"]," bones=",rigs[0].get_bone_count()," clips=",anim.get_animation_list().size()," props=",env_data["props"].size())
 	if smoke:
@@ -115,15 +131,17 @@ func setup_world() -> void:
 	sky.sky_material = panorama
 	e.sky = sky
 	e.background_mode = Environment.BG_SKY
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.75
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color("#c3cbd6")
+	e.ambient_light_energy = 0.42
+	e.background_energy_multiplier = 0.9
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	world.environment = e
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-51,-35,0)
 	sun.light_color = Color("#fff0d6")
-	sun.light_energy = 0.9
+	sun.light_energy = 0.78
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 40.0
 	add_child(sun)
@@ -133,12 +151,13 @@ func setup_world() -> void:
 	floor.mesh = plane
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex(env_data["floor"]["diff"])
+	mat.albedo_color = Color(0.48,0.48,0.48)
 	mat.normal_enabled = true
 	mat.normal_texture = tex(env_data["floor"]["nor_gl"])
-	mat.normal_scale = 0.9
+	mat.normal_scale = 0.55
 	mat.roughness_texture = tex(env_data["floor"]["rough"])
 	mat.roughness = 1.0
-	mat.uv1_scale = Vector3(20,20,1)
+	mat.uv1_scale = Vector3(12,12,1)
 	floor.material_override = mat
 	add_child(floor)
 	box_collider(Vector3(0,-0.2,0),Vector3(48,0.4,48))
@@ -190,106 +209,177 @@ func place_prop(key: String,pos: Vector3,rot: float) -> void:
 		box_collider(bound.get_center(),Vector3(maxf(bound.size.x,0.15),maxf(bound.size.y,0.2),maxf(bound.size.z,0.15)))
 
 func play_clip(name: String,speed: float) -> void:
-	if current_clip != name:
+	if rig.play_clip(name,speed):
 		current_clip = name
-		anim.play(name,0.19,1.0)
-	anim.speed_scale = speed
+
+func panel_style(color: Color,radius: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color=color
+	sb.set_corner_radius_all(radius)
+	sb.border_color=Color(0.8,0.86,0.9,0.58)
+	sb.set_border_width_all(1)
+	return sb
 
 func setup_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	input_root = Control.new()
+	layer.add_child(input_root)
+	input_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	input_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var top := VBoxContainer.new()
-	top.position = Vector2(22,18)
+	top.position = Vector2(24,20)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(top)
+	input_root.add_child(top)
 	var title := Label.new()
-	title.text = "WINTERWOOD   /   INDUSTRIAL YARD"
+	title.text = "WINTERWOOD   /   CIVILIAN SANDBOX"
 	title.add_theme_font_size_override("font_size",25)
-	title.add_theme_color_override("font_color",Color("#e6e0d4"))
 	top.add_child(title)
 	task_label = Label.new()
-	task_label.add_theme_font_size_override("font_size",19)
-	task_label.text = "Inspect checkpoint 01   •   Approach the marker and press E / ACTION"
+	task_label.add_theme_font_size_override("font_size",18)
+	task_label.text = "Walk to a checkpoint, or try the action library."
 	top.add_child(task_label)
 	state_label = Label.new()
-	state_label.add_theme_font_size_override("font_size",15)
+	state_label.add_theme_font_size_override("font_size",16)
 	top.add_child(state_label)
-	var pad := Control.new()
-	pad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	pad.position = Vector2(35,520)
-	pad.size = Vector2(170,170)
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(pad)
-	joystick = pad
+	for lab in [title,task_label,state_label]:
+		lab.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		lab.add_theme_color_override("font_shadow_color",Color.BLACK)
+		lab.add_theme_constant_override("shadow_offset_x",2)
+		lab.add_theme_constant_override("shadow_offset_y",2)
+	joystick = Control.new()
+	input_root.add_child(joystick)
+	joystick.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	joystick.offset_left = 28
+	joystick.offset_top = -202
+	joystick.offset_right = 218
+	joystick.offset_bottom = -12
+	joystick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var outer := Panel.new()
-	outer.size = Vector2(146,146)
-	outer.position = Vector2(12,12)
-	outer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06,0.09,0.11,0.56)
-	sb.border_color = Color(0.85,0.88,0.9,0.5)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(73)
-	outer.add_theme_stylebox_override("panel",sb)
-	pad.add_child(outer)
-	stick = Panel.new()
-	stick.size = Vector2(58,58)
-	stick.position = Vector2(56,56)
-	stick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var knob := StyleBoxFlat.new()
-	knob.bg_color = Color(0.65,0.72,0.78,0.7)
-	knob.set_corner_radius_all(29)
-	stick.add_theme_stylebox_override("panel",knob)
-	pad.add_child(stick)
+	outer.position=Vector2(8,8)
+	outer.size=Vector2(174,174)
+	outer.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	outer.add_theme_stylebox_override("panel",panel_style(Color(0.025,0.045,0.055,0.72),87))
+	joystick.add_child(outer)
+	stick=Panel.new()
+	stick.size=Vector2(66,66)
+	stick.position=Vector2(62,62)
+	stick.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stick.add_theme_stylebox_override("panel",panel_style(Color(0.72,0.78,0.82,0.88),33))
+	joystick.add_child(stick)
+	var movement_label := Label.new()
+	movement_label.text="MOVE"
+	movement_label.position=Vector2(65,-23)
+	movement_label.add_theme_font_size_override("font_size",15)
+	joystick.add_child(movement_label)
 	var right := VBoxContainer.new()
-	right.position = Vector2(1080,470)
-	layer.add_child(right)
-	for item in ["ACTION","BRISK","CAMERA","RESET"]:
+	input_root.add_child(right)
+	right.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	right.offset_left=-240
+	right.offset_right=-20
+	right.offset_top=-290
+	right.offset_bottom=-14
+	right.add_theme_constant_override("separation",6)
+	action_picker = OptionButton.new()
+	action_picker.custom_minimum_size=Vector2(220,49)
+	action_picker.add_theme_font_size_override("font_size",18)
+	for key in action_names:
+		action_picker.add_item(rig.label_for(key))
+	action_picker.item_selected.connect(select_action)
+	right.add_child(action_picker)
+	for item in ["ACTION","BRISK WALK","CAMERA","RESET"]:
 		var b := Button.new()
 		b.text = item
-		b.custom_minimum_size = Vector2(155,49)
+		b.custom_minimum_size = Vector2(220,49)
 		b.add_theme_font_size_override("font_size",18)
 		b.pressed.connect(command.bind(item))
 		right.add_child(b)
+		if item=="ACTION": action_button=b
+		if item=="BRISK WALK": walk_button=b
 	var hint := Label.new()
-	hint.position = Vector2(220,674)
-	hint.text = "WASD / arrows • Shift brisk walk • E action • Q/R orbit • Gamepad supported"
-	hint.add_theme_font_size_override("font_size",15)
-	layer.add_child(hint)
+	input_root.add_child(hint)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	hint.offset_left=240
+	hint.offset_right=-245
+	hint.offset_top=-38
+	hint.offset_bottom=-12
+	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	hint.text="Left stick: move   •   Right side: look   •   E: action   •   Tab: next action"
+	hint.add_theme_font_size_override("font_size",14)
+	hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
+
+func select_action(i: int) -> void:
+	action_index=i
+	if action_picker!=null:
+		action_picker.select(i)
+	if action_button!=null:
+		action_button.text="DO: "+rig.label_for(action_names[i]).to_upper()
 
 func command(item: String) -> void:
 	match item:
 		"ACTION": do_action()
-		"BRISK": sprint_touch = not sprint_touch
+		"BRISK WALK":
+			sprint_touch = not sprint_touch
+			walk_button.text="BRISK: ON" if sprint_touch else "BRISK WALK"
 		"CAMERA": heading += PI
 		"RESET":
-			player.position = Vector3(0,0.08,-2)
-			player.velocity = Vector3.ZERO
-			checkpoint = 0
+			clear_input()
+			player.position=Vector3(0,0.08,-2)
+			player.velocity=Vector3.ZERO
+			checkpoint=0
 			waypoint.show()
-			waypoint.position = checkpoints[0]+Vector3(0,1.5,0)
-			waypoint.text = "01  /  INSPECT"
-			task_label.text = "Inspect checkpoint 01"
-			interact_time = 0.0
+			waypoint.position=checkpoints[0]+Vector3(0,1.5,0)
+			waypoint.text="01  /  INSPECT"
+			task_label.text="Inspect checkpoint 01"
+			interact_time=0.0
+			active_action=""
+			play_clip("idle",1.0)
+
+func perform_action(key: String) -> bool:
+	if not rig.perform(key):
+		return false
+	active_action=key
+	current_clip=rig.clip_for(key)
+	interact_time=rig.duration_for(key)
+	action_log[key]=true
+	print("ACTION_OK ",key," clip=",current_clip)
+	return true
 
 func do_action() -> void:
-	if player == null or interact_time>0:
+	if player==null:
 		return
 	if checkpoint<checkpoints.size() and player.position.distance_to(checkpoints[checkpoint])<1.7:
-		play_clip("wave",1.0)
-		interact_time = anim.get_animation("wave").length
-		checkpoint += 1
-		if checkpoint == checkpoints.size():
+		checkpoint+=1
+		if checkpoint==checkpoints.size():
 			waypoint.hide()
-			task_label.text = "PATROL COMPLETE   /   Explore freely or reset"
-			print("PATROL_COMPLETE")
+			task_label.text="PATROL COMPLETE / Explore or reset"
 		else:
-			waypoint.position = checkpoints[checkpoint]+Vector3(0,1.5,0)
-			waypoint.text = "%02d  /  INSPECT" % (checkpoint+1)
-			task_label.text = "Inspect checkpoint %02d" % (checkpoint+1)
-	else:
-		play_clip("wave",1.0)
-		interact_time = anim.get_animation("wave").length
+			waypoint.position=checkpoints[checkpoint]+Vector3(0,1.5,0)
+			waypoint.text="%02d  /  INSPECT" % (checkpoint+1)
+			task_label.text="Inspect checkpoint %02d" % (checkpoint+1)
+	perform_action(action_names[action_index])
+
+func clear_input() -> void:
+	touch_dir=Vector2.ZERO
+	move_finger=-1
+	orbit_finger=-1
+	mouse_move=false
+	mouse_orbit=false
+	if stick!=null:
+		stick.position=Vector2(62,62)
+
+func move_rect() -> Rect2:
+	return joystick.get_global_rect().grow(25)
+
+func update_joystick(p: Vector2) -> void:
+	var center := joystick.get_global_rect().get_center()
+	touch_dir=((p-center)/70.0).limit_length()
+	if touch_dir.length()<0.09: touch_dir=Vector2.ZERO
+	stick.position=Vector2(62,62)+touch_dir*54.0
+
+func camera_drag(relative: Vector2) -> void:
+	heading-=relative.x*0.006
+	pitch=clampf(pitch+relative.y*0.004,0.05,0.65)
 
 func input_vector() -> Vector2:
 	var d := touch_dir
@@ -322,12 +412,13 @@ func _physics_process(delta: float) -> void:
 	var fwd := Vector3(-sin(heading),0,-cos(heading))
 	var right := Vector3(cos(heading),0,-sin(heading))
 	var wish := (right*d.x-fwd*d.y).limit_length()
-	var brisk := sprint_touch or Input.is_physical_key_pressed(KEY_SHIFT)
+	var brisk := sprint_touch or Input.is_physical_key_pressed(KEY_SHIFT) or (not pads.is_empty() and Input.is_joy_button_pressed(pads[0],JOY_BUTTON_LEFT_STICK))
 	var speed := BRISK_SPEED if brisk else WALK_SPEED
 	var target := wish*speed
 	interact_time = maxf(0.0,interact_time-delta)
 	if interact_time>0 and d.length()>0.1:
 		interact_time = 0.0
+		active_action = ""
 	if interact_time>0:
 		target = Vector3.ZERO
 	player.velocity.x = move_toward(player.velocity.x,target.x,delta*6.0)
@@ -347,6 +438,7 @@ func _physics_process(delta: float) -> void:
 	if wish.length_squared()>0.02:
 		visual.rotation.y = lerp_angle(visual.rotation.y,atan2(wish.x,wish.z),minf(delta*9.0,1))
 	if interact_time<=0:
+		active_action=""
 		if actual>0.08:
 			var clip := "stroll" if actual<0.8 else "walk"
 			play_clip(clip,clampf(actual/(0.69 if clip=="stroll" else 1.01),0.45,1.8))
@@ -364,37 +456,73 @@ func _physics_process(delta: float) -> void:
 	camera.position = camera_pos
 	camera.look_at(pivot)
 	state_label.text = "%s  /  %.1f m/s   •   %d / 3 checkpoints" % [current_clip,actual,checkpoint]
+	var moving_now := actual>0.15
+	if moving_now and not was_moving: print("LOCOMOTION_START")
+	if was_moving and not moving_now: print("LOCOMOTION_STOP")
+	was_moving=moving_now
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT or what==NOTIFICATION_APPLICATION_PAUSED:
+		clear_input()
 
 func _input(event: InputEvent) -> void:
-	if player==null:
+	if player==null or joystick==null:
 		return
+	# Assign each touch exactly once on press; movement stays movement until release.
+	# No region changes during drag, even if a finger crosses the screen.
 	if event is InputEventScreenTouch:
-		if event.pressed:
-			if event.position.x<245 and event.position.y>470 and move_finger<0:
-				move_finger = event.index
-				touch_origin = Vector2(120,605)
-				touch_dir = ((event.position-touch_origin)/62.0).limit_length()
-			elif event.position.x>300 and event.position.x<1060 and orbit_finger<0:
-				orbit_finger = event.index
+		if event.pressed and not event.canceled:
+			if move_finger<0 and move_rect().has_point(event.position):
+				move_finger=event.index
+				update_joystick(event.position)
+				get_viewport().set_input_as_handled()
+			elif orbit_finger<0 and event.position.x>get_viewport().get_visible_rect().size.x*0.48 and event.position.y<get_viewport().get_visible_rect().size.y*0.57:
+				orbit_finger=event.index
+				get_viewport().set_input_as_handled()
 		else:
 			if event.index==move_finger:
 				move_finger=-1
 				touch_dir=Vector2.ZERO
-			if event.index==orbit_finger:
+				stick.position=Vector2(62,62)
+				get_viewport().set_input_as_handled()
+			elif event.index==orbit_finger:
 				orbit_finger=-1
+				get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		if event.index==move_finger:
-			touch_dir=((event.position-touch_origin)/62.0).limit_length()
+			update_joystick(event.position)
+			get_viewport().set_input_as_handled()
 		elif event.index==orbit_finger:
-			heading -= event.relative.x*0.006
-			pitch = clampf(pitch+event.relative.y*0.004,0.05,0.65)
-	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-		heading -= event.relative.x*0.006
-		pitch = clampf(pitch+event.relative.y*0.004,0.05,0.65)
-	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_E:
-		do_action()
-	if stick != null:
-		stick.position=Vector2(56,56)+touch_dir*46
+			camera_drag(event.relative)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.device!=-1:
+		if event.button_index==MOUSE_BUTTON_LEFT:
+			if event.pressed and move_rect().has_point(event.position):
+				mouse_move=true
+				update_joystick(event.position)
+				get_viewport().set_input_as_handled()
+			elif not event.pressed and mouse_move:
+				mouse_move=false
+				touch_dir=Vector2.ZERO
+				stick.position=Vector2(62,62)
+				get_viewport().set_input_as_handled()
+		elif event.button_index==MOUSE_BUTTON_RIGHT:
+			mouse_orbit=event.pressed
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and event.device!=-1:
+		if mouse_move:
+			update_joystick(event.position)
+			get_viewport().set_input_as_handled()
+		elif mouse_orbit:
+			camera_drag(event.relative)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode==KEY_E:
+			do_action()
+			get_viewport().set_input_as_handled()
+		elif event.physical_keycode==KEY_TAB:
+			select_action((action_index+1)%action_names.size())
+			get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
 	if capture:
@@ -405,18 +533,62 @@ func _process(delta: float) -> void:
 
 func smoke_test() -> void:
 	await get_tree().physics_frame
+	await get_tree().process_frame
+	var center := joystick.get_global_rect().get_center()
+	var down := InputEventScreenTouch.new()
+	down.index=3
+	down.pressed=true
+	down.position=center+Vector2(0,-60)
+	_input(down)
 	var start := player.position
-	move_test = Vector2(0,-1)
-	for i in range(100):
+	var start_heading := heading
+	for i in range(90):
 		await get_tree().physics_frame
-	move_test = Vector2.ZERO
-	if player.position.distance_to(start)<0.5 or not anim.has_animation("walk"):
-		push_error("Movement test failed")
+	var drag := InputEventScreenDrag.new()
+	drag.index=3
+	drag.position=Vector2(900,320)
+	drag.relative=Vector2(800,-250)
+	_input(drag)
+	if move_finger!=3 or orbit_finger!=-1 or absf(heading-start_heading)>0.001 or touch_dir.length()<0.5:
+		push_error("Movement touch switched to camera")
 		get_tree().quit(5)
 		return
-	do_action()
-	if current_clip!="wave":
+	var look := InputEventScreenTouch.new()
+	look.index=7
+	look.pressed=true
+	look.position=Vector2(850,250)
+	_input(look)
+	var look_drag := InputEventScreenDrag.new()
+	look_drag.index=7
+	look_drag.position=Vector2(900,250)
+	look_drag.relative=Vector2(50,0)
+	_input(look_drag)
+	if move_finger!=3 or orbit_finger!=7 or touch_dir.length()<0.5 or absf(heading-start_heading)<0.1:
+		push_error("Simultaneous touch ownership failed")
 		get_tree().quit(6)
 		return
-	print("YARD_SMOKE_OK movement, skeletal locomotion, action")
+	look.pressed=false
+	_input(look)
+	if move_finger!=3 or touch_dir.length()<0.5:
+		get_tree().quit(7)
+		return
+	down.pressed=false
+	_input(down)
+	if touch_dir!=Vector2.ZERO or move_finger!=-1 or player.position.distance_to(start)<0.5:
+		push_error("Movement or release failed")
+		get_tree().quit(8)
+		return
+	print("TOUCH_OWNERSHIP_OK")
+	for key in action_names:
+		if not perform_action(key):
+			get_tree().quit(9)
+			return
+		anim.advance(0.15)
+		if not anim.is_playing():
+			get_tree().quit(10)
+			return
+	if action_log.size()<8:
+		get_tree().quit(11)
+		return
+	print("YARD_SMOKE_OK movement, independent multitouch, action library ",action_log.size())
 	get_tree().quit(0)
