@@ -16,6 +16,8 @@ const ACTIONS := {
 	"read":{"clip":"newspaper","label":"Read","seconds":5.0},
 	"punch":{"clip":"punch","label":"Punch","seconds":0.0},
 	"cross":{"clip":"punch_cross","label":"Cross punch","seconds":0.0},
+	"hook":{"clip":"hook","label":"Hook punch","seconds":0.0},
+	"throw":{"clip":"throw_overhand","label":"Throw carried crate","seconds":0.0},
 	"roll":{"clip":"roll","label":"Dodge roll","seconds":0.0},
 	"pickup":{"clip":"pickup","label":"Pick up / drop","seconds":0.0}
 }
@@ -38,7 +40,7 @@ func bind(model: Node, overrides: Dictionary = {}) -> bool:
 		if player.has_animation(clip):
 			mapping[key]=clip
 	for clip in player.get_animation_list():
-		player.get_animation(clip).loop_mode=Animation.LOOP_LINEAR if clip in [&"idle",&"walk",&"stroll",&"idle_breathe",&"run",&"sprint",&"crouch_idle",&"crouch_walk",&"jump_air",&"carry"] else Animation.LOOP_NONE
+		player.get_animation(clip).loop_mode=Animation.LOOP_LINEAR if clip in [&"idle",&"walk",&"stroll",&"idle_breathe",&"run",&"sprint",&"crouch_idle",&"crouch_walk",&"jump_air",&"carry",&"carry_idle"] else Animation.LOOP_NONE
 	return player.has_animation("idle") and player.has_animation("walk") and player.has_animation("stroll")
 
 func available_actions() -> Array[String]:

@@ -68,7 +68,12 @@ export async function addTraversal(targetDoc,io,get){
   punch:['Punch_Jab'],
   punch_cross:['Punch_Cross'],
   pickup:['PickUp_Table'],
-  carry:['Walk_Carry_Loop']
+  carry:['Walk_Carry_Loop'],
+  hook:['Melee_Hook'],
+  hit_chest:['Hit_Chest'],
+  hit_head:['Hit_Head'],
+  hit_heavy:['Hit_Knockback'],
+  throw_overhand:['OverhandThrow']
  };
  const result=[];
  for(const [name,aliases] of Object.entries(specs)){
@@ -155,6 +160,24 @@ export async function addTraversal(targetDoc,io,get){
    // World movement is collision driven. Keep only modest animated hip bob.
    if(name==='mantle')y=0;
    y=Math.max(-0.55,Math.min(0.16,y));
+   if(name==='roll'){
+    const positions=new Map();
+    function posedPosition(n){
+     if(!n)return V();
+     if(positions.has(n))return positions.get(n);
+     const parent=getParent(n);
+     const local=vec3.multiply(V(),n.getTranslation(),parent?.getWorldScale()??[1,1,1]);
+     const p=vec3.add(V(),posedPosition(parent),vec3.transformQuat(V(),local,targetWorld(parent)));
+     positions.set(n,p);return p;
+    }
+    const contacts={hips:0.12,spine1:0.14,spine2:0.14,spine3:0.15,head:0.105,lhand:0.045,rhand:0.045,lforearm:0.055,rforearm:0.055,lfoot:0.065,rfoot:0.065,ltoe:0.025,rtoe:0.025,lcalf:0.045,rcalf:0.045};
+    let lowest=Infinity;
+    for(const [roleName,radius] of Object.entries(contacts)){
+     const node=targetMap.get(roleName);
+     if(node)lowest=Math.min(lowest,posedPosition(node)[1]-radius);
+    }
+    if(Number.isFinite(lowest))y=Math.max(-0.95,Math.min(0.25,0.035-lowest));
+   }
    const localDelta=vec3.transformQuat(V(),[0,y,0],invHipParent);
    pos.set(vec3.add(V(),hipsLocal,localDelta),frame*3);
   }
@@ -169,6 +192,29 @@ export async function addTraversal(targetDoc,io,get){
   track(hipsT,'translation',pos,'VEC3');
   console.log('TRAVERSAL_IMPORTED',name,clip.getName(),pairs.length,'joints',duration);
   result.push({name,source:'Quaternius '+clip.getName(),tracks:pairs.length+1,duration});
+ }
+ const carry=root.listAnimations().find(a=>a.getName()==='carry');
+ const idle=root.listAnimations().find(a=>a.getName()==='idle');
+ if(carry&&idle){
+  const clip=targetDoc.createAnimation('carry_idle');
+  const armTracks=new Map(carry.listChannels().filter(c=>/clavicle|upperarm|forearm|hand/i.test(c.getTargetNode()?.getName()??'')).map(c=>[c.getTargetNode().getName()+':'+c.getTargetPath(),c]));
+  const time=targetDoc.createAccessor('carry_hold_time').setType('SCALAR').setArray(new Float32Array([0,1])).setBuffer(buffer);
+  for(const c of idle.listChannels()){
+   const key=c.getTargetNode().getName()+':'+c.getTargetPath();
+   const replacement=armTracks.get(key);
+   let sample;
+   if(replacement){
+    const original=replacement.getSampler(),output=original.getOutput(),first=output.getElement(0,[]);
+    const hold=targetDoc.createAccessor('carry_hold_'+key).setType(output.getType()).setArray(new Float32Array([...first,...first])).setBuffer(buffer);
+    sample=targetDoc.createAnimationSampler().setInput(time).setOutput(hold).setInterpolation('LINEAR');
+   }else{
+    const old=c.getSampler(),output=old.getOutput(),first=output.getElement(0,[]);
+    const hold=targetDoc.createAccessor('carry_stand_'+key).setType(output.getType()).setArray(new Float32Array([...first,...first])).setBuffer(buffer);
+    sample=targetDoc.createAnimationSampler().setInput(time).setOutput(hold).setInterpolation('LINEAR');
+   }
+   clip.addSampler(sample).addChannel(targetDoc.createAnimationChannel().setTargetNode(c.getTargetNode()).setTargetPath(c.getTargetPath()).setSampler(sample));
+  }
+  result.push({name:'carry_idle',source:'Authored Rocketbox idle + Quaternius carry arm pose',tracks:clip.listChannels().length});
  }
  await writeFile('game/assets/TRAVERSAL-CREDITS.txt','Universal Animation Library 1 & 2, Quaternius / Gonzalo Furnier, CC0 1.0. Original Standard free packs: https://quaternius.com/packs/universalanimationlibrary.html and https://quaternius.com/packs/universalanimationlibrary2.html. Rest-pose retargeting and collision controller by Winterwood.\n');
  return result;

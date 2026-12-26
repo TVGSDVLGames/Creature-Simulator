@@ -1,1 +1,0 @@
-Universal Animation Library 1 & 2, Quaternius / Gonzalo Furnier, CC0 1.0. Original Standard free packs: https://quaternius.com/packs/universalanimationlibrary.html and https://quaternius.com/packs/universalanimationlibrary2.html. Rest-pose retargeting and collision controller by Winterwood.

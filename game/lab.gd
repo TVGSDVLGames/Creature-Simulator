@@ -1,6 +1,7 @@
 extends Node3D
 
 const ActionRig = preload("res://action_rig.gd")
+const Combat = preload("res://combat.gd")
 const WALK_SPEED := 1.05
 const BRISK_SPEED := 4.0
 const CROUCH_SPEED := 0.85
@@ -18,6 +19,15 @@ var pickup_colliders: Dictionary = {}
 var pending_pickup: Node3D
 var pickup_timer := 0.0
 var pose_capture := false
+var combat: Node
+var carry_bounds := AABB()
+var thrown: Node3D
+var throw_velocity := Vector3.ZERO
+var throw_timer := 0.0
+var throwing := false
+var roll_restore := false
+var pad_attack := false
+var combat_label: Label
 var capsule_shape: CapsuleShape3D
 var player_collider: CollisionShape3D
 var crouched := false
@@ -127,7 +137,7 @@ func _ready() -> void:
 		push_error("Missing compatible skeleton or animations")
 		get_tree().quit(4)
 		return
-	for clip in ["run","sprint","crouch_idle","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry"]:
+	for clip in ["run","sprint","crouch_idle","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand"]:
 		if not anim.has_animation(clip):
 			push_error("Missing imported traversal animation "+clip)
 			get_tree().quit(12)
@@ -158,6 +168,9 @@ func _ready() -> void:
 	camera_pos = player.position + Vector3(0,2.8,-zoom)
 	camera.position = camera_pos
 	camera.look_at(player.position+Vector3(0,1.05,0))
+	combat=Combat.new()
+	add_child(combat)
+	combat.configure(player,visual,rig,packed)
 	setup_ui()
 	select_action(0)
 	play_clip("idle",1.0)
@@ -221,7 +234,10 @@ func setup_world() -> void:
 		place_prop("wooden_military_crate",p,0.15*p.x)
 	for p in [Vector3(2.6,0,7.5),Vector3(3.8,0,7.5),Vector3(-4,0,-7.2)]:
 		place_prop("plastic_crate_01",p,0.3*p.x)
-	place_prop("plastic_crate_01",Vector3(1.2,0,-1.0),0.0)
+	var table := place_prop("wooden_military_crate",Vector3(1.2,0,-1.0),0.0,1.35)
+	if table!=null:
+		var bounds := model_bounds(table)
+		place_prop("plastic_crate_01",Vector3(1.2,bounds.end.y,-1.0),0.0,0.8)
 
 func build_course() -> void:
 	# Authentic crate and barrier geometry forms the traversal course.
@@ -250,11 +266,11 @@ func box_collider(pos: Vector3,size: Vector3) -> StaticBody3D:
 	b.add_child(s)
 	return b
 
-func place_prop(key: String,pos: Vector3,rot: float,scale_factor: float=1.0) -> void:
+func place_prop(key: String,pos: Vector3,rot: float,scale_factor: float=1.0) -> Node3D:
 	var packed := load(env_data["props"][key]["scene"]) as PackedScene
 	if packed == null:
 		push_error("Failed original prop "+key)
-		return
+		return null
 	var n := packed.instantiate() as Node3D
 	add_child(n)
 	n.position = pos
@@ -277,6 +293,18 @@ func place_prop(key: String,pos: Vector3,rot: float,scale_factor: float=1.0) -> 
 		if key=="plastic_crate_01":
 			pickup_nodes.append(n)
 			pickup_colliders[n]=collider
+	return n
+
+func model_bounds(node: Node3D) -> AABB:
+	var result := AABB()
+	var first := true
+	for child in node.find_children("*","MeshInstance3D",true,false):
+		var mesh := child as MeshInstance3D
+		if mesh.mesh==null: continue
+		var box: AABB=mesh.global_transform*mesh.get_aabb()
+		result=box if first else result.merge(box)
+		first=false
+	return result
 
 func play_clip(name: String,speed: float) -> void:
 	if rig.play_clip(name,speed):
@@ -302,12 +330,12 @@ func setup_ui() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	input_root.add_child(top)
 	var title := Label.new()
-	title.text = "WINTERWOOD   /   ACTION LAB"
+	title.text = "WINTERWOOD   /   COMBAT LAB"
 	title.add_theme_font_size_override("font_size",25)
 	top.add_child(title)
 	task_label = Label.new()
 	task_label.add_theme_font_size_override("font_size",18)
-	task_label.text = "Run, jump and climb the crate course. Jump near a ledge to mantle."
+	task_label.text = "Sparring target to the left • Red crate on wooden box • Traversal course ahead."
 	top.add_child(task_label)
 	state_label = Label.new()
 	state_label.add_theme_font_size_override("font_size",16)
@@ -316,6 +344,9 @@ func setup_ui() -> void:
 	traversal_label.add_theme_font_size_override("font_size",16)
 	traversal_label.text="WALK / RUN / JUMP / MANTLE / CROUCH"
 	top.add_child(traversal_label)
+	combat_label=Label.new()
+	combat_label.add_theme_font_size_override("font_size",18)
+	top.add_child(combat_label)
 	for lab in [title,task_label,state_label]:
 		lab.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		lab.add_theme_color_override("font_shadow_color",Color.BLACK)
@@ -351,17 +382,17 @@ func setup_ui() -> void:
 	right.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	right.offset_left=-240
 	right.offset_right=-20
-	right.offset_top=-400
+	right.offset_top=-414
 	right.offset_bottom=-14
-	right.add_theme_constant_override("separation",6)
+	right.add_theme_constant_override("separation",5)
 	action_picker = OptionButton.new()
-	action_picker.custom_minimum_size=Vector2(220,49)
+	action_picker.custom_minimum_size=Vector2(220,45)
 	action_picker.add_theme_font_size_override("font_size",18)
 	for key in action_names:
 		action_picker.add_item(rig.label_for(key))
 	action_picker.item_selected.connect(select_action)
 	right.add_child(action_picker)
-	for item in ["JUMP / CLIMB","SPRINT","CROUCH","DODGE","ACTION","RESET"]:
+	for item in ["ATTACK","JUMP / CLIMB","SPRINT","CROUCH","DODGE","ACTION","RESET"]:
 		var b := Button.new()
 		b.text = item
 		b.custom_minimum_size = Vector2(220,49)
@@ -379,7 +410,7 @@ func setup_ui() -> void:
 	hint.offset_top=-38
 	hint.offset_bottom=-12
 	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	hint.text="WASD • Shift run • Space jump / mantle • C crouch • E action"
+	hint.text="WASD • Shift run • Space jump • G attack • F dodge • E action"
 	hint.add_theme_font_size_override("font_size",14)
 	hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
 
@@ -393,6 +424,7 @@ func select_action(i: int) -> void:
 func command(item: String) -> void:
 	match item:
 		"ACTION": do_action()
+		"ATTACK": attack_combo()
 		"SPRINT":
 			sprint_touch = not sprint_touch
 			walk_button.text="SPRINT: ON" if sprint_touch else "SPRINT"
@@ -406,6 +438,9 @@ func command(item: String) -> void:
 			player.velocity=Vector3.ZERO
 			checkpoint=0
 			roll_timer=0.0
+			roll_restore=false
+			throwing=false
+			combat.reset()
 			pending_pickup=null
 			if held!=null: drop_item()
 			mantle_time=-1.0
@@ -423,6 +458,10 @@ func command(item: String) -> void:
 			play_clip("idle",1.0)
 
 func perform_action(key: String) -> bool:
+	if key in ["punch","cross","hook"]:
+		return attack_combo({"punch":"punch","cross":"punch_cross","hook":"hook"}[key])
+	if key=="throw": return start_throw()
+	if combat.busy() or throwing: return false
 	if key=="roll":
 		return start_roll()
 	if key=="pickup":
@@ -485,18 +524,28 @@ func input_vector() -> Vector2:
 	d += move_test
 	return d.limit_length()
 
+func attack_combo(clip: String="") -> bool:
+	if not player.is_on_floor() or crouched or mantle_time>=0 or roll_timer>0 or held!=null or pending_pickup!=null or throwing: return false
+	interact_time=0
+	player.velocity.x=0
+	player.velocity.z=0
+	return combat.start(clip,facing)
+
 func start_roll() -> bool:
-	if not player.is_on_floor() or crouched or mantle_time>=0 or roll_timer>0 or held!=null:
+	if not player.is_on_floor() or crouched or mantle_time>=0 or roll_timer>0 or held!=null or combat.busy() or pending_pickup!=null:
 		return false
 	roll_timer=anim.get_animation("roll").length
 	roll_dir=facing
+	roll_restore=true
+	capsule_shape.height=0.9
+	player_collider.position.y=0.45
 	interact_time=0
 	play_clip("roll",1.0)
 	print("ROLL_START")
 	return true
 
 func start_pickup() -> bool:
-	if not player.is_on_floor() or airborne or mantle_time>=0 or roll_timer>0:
+	if not player.is_on_floor() or airborne or mantle_time>=0 or roll_timer>0 or combat.busy() or throwing or pending_pickup!=null:
 		return false
 	if held!=null:
 		drop_item()
@@ -504,13 +553,18 @@ func start_pickup() -> bool:
 	var nearest: Node3D
 	var distance:=2.0
 	for item in pickup_nodes:
-		if is_instance_valid(item) and item.global_position.distance_to(player.global_position)<distance:
+		if is_instance_valid(item) and item!=thrown and item.global_position.y>player.global_position.y+0.25 and item.global_position.distance_to(player.global_position)<distance:
 			nearest=item
 			distance=item.global_position.distance_to(player.global_position)
 	if nearest==null:
-		task_label.text="Move closer to a red crate to pick it up."
+		task_label.text="Use the raised red crate on the wooden box."
 		return false
 	pending_pickup=nearest
+	var dir:=nearest.global_position-player.global_position
+	dir.y=0
+	if dir.length()>0.01:
+		facing=dir.normalized()
+		visual.rotation.y=atan2(facing.x,facing.z)
 	interact_time=anim.get_animation("pickup").length
 	pickup_timer=interact_time*0.55
 	play_clip("pickup",1.0)
@@ -518,44 +572,120 @@ func start_pickup() -> bool:
 	player.velocity.z=0
 	return true
 
+func hand_pos(side: String) -> Vector3:
+	var sk: Skeleton3D=rig.skeleton
+	var index:=sk.find_bone("Bip01 "+side+" Hand")
+	if index<0: return player.global_position+Vector3.UP
+	return sk.global_transform*sk.get_bone_global_pose(index).origin
+
 func attach_item() -> void:
-	if not is_instance_valid(pending_pickup) or carry_socket==null:
+	if not is_instance_valid(pending_pickup):
 		return
 	held=pending_pickup
 	pending_pickup=null
-	pickup_colliders[held].collision_layer=0
-	pickup_colliders[held].collision_mask=0
-	held.reparent(carry_socket,false)
-	held.position=Vector3(0.10,-0.12,0.08)
-	held.rotation=Vector3.ZERO
-	task_label.text="Carrying crate • Pick up / drop to put it down"
+	var body:=pickup_colliders[held] as StaticBody3D
+	body.collision_layer=0
+	body.collision_mask=0
+	carry_bounds=AABB()
+	var first:=true
+	for node in held.find_children("*","MeshInstance3D",true,false):
+		var mesh:=node as MeshInstance3D
+		if mesh.mesh==null: continue
+		var box: AABB=(held.global_transform.affine_inverse()*mesh.global_transform)*mesh.get_aabb()
+		carry_bounds=box if first else carry_bounds.merge(box)
+		first=false
+	task_label.text="Carrying crate • Attack action: throw • Pick up / drop to set down"
+	play_clip("carry_idle",1.0)
+	interact_time=0.0
+	update_carry()
 	print("PICKUP_OK")
+
+func update_carry() -> void:
+	if not is_instance_valid(held):return
+	var left:=hand_pos("L")
+	var right:=hand_pos("R")
+	var center:=(left+right)*0.5
+	var side:=right-left
+	side.y=0
+	if side.length()<0.06: side=visual.global_basis.x
+	side=side.normalized()
+	if side.dot(visual.global_basis.x)<0: side=-side
+	var basis:=Basis(side,Vector3.UP,side.cross(Vector3.UP).normalized())
+	var scale_now:=held.scale
+	held.global_basis=basis.scaled(scale_now)
+	var grip:=carry_bounds.get_center()
+	grip.y=carry_bounds.position.y+carry_bounds.size.y*0.72
+	center+=visual.global_basis.z.normalized()*0.055
+	held.global_position=center-held.global_basis*grip
+
+func finish_item_drop(item: Node3D,at: Vector3) -> void:
+	var body:=pickup_colliders[item] as StaticBody3D
+	var shape:=body.get_child(0) as CollisionShape3D
+	var half: float=(shape.shape as BoxShape3D).size.y*0.5
+	item.rotation=Vector3.ZERO
+	item.global_position=at
+	var bounds:=model_bounds(item)
+	item.global_position.y+=at.y-bounds.position.y
+	bounds=model_bounds(item)
+	body.global_position=bounds.get_center()
+	body.collision_layer=1
+	body.collision_mask=1
 
 func drop_item() -> void:
 	if held==null:return
 	var item:=held
 	held=null
-	item.reparent(self,true)
-	var at:=player.global_position+facing*0.95
-	var ground:=ray(at+Vector3.UP*1.5,at-Vector3.UP*2.0)
-	if not ground.is_empty(): at.y=ground.position.y
-	item.global_position=at
-	item.rotation=Vector3.ZERO
-	var body:=pickup_colliders[item] as StaticBody3D
-	var shape:=body.get_child(0) as CollisionShape3D
-	body.global_position=at+Vector3.UP*((shape.shape as BoxShape3D).size.y*0.5)
-	body.collision_layer=1
-	body.collision_mask=1
-	task_label.text="Crate dropped"
+	var at:=player.global_position+facing*1.0
+	var ground:=ray(at+Vector3.UP*1.65,at-Vector3.UP*2.0)
+	if not ground.is_empty():at.y=ground.position.y
+	finish_item_drop(item,at)
+	task_label.text="Crate set down"
 	print("DROP_OK")
 
+func start_throw() -> bool:
+	if held==null or throwing or thrown!=null or combat.busy() or not player.is_on_floor(): return false
+	throwing=true
+	throw_timer=anim.get_animation("throw_overhand").length*0.48
+	interact_time=anim.get_animation("throw_overhand").length
+	play_clip("throw_overhand",1.0)
+	return true
+
+func release_throw() -> void:
+	if held==null:return
+	thrown=held
+	held=null
+	throw_velocity=facing*5.0+Vector3.UP*3.0
+	throwing=false
+	print("THROW_OK")
+
+func update_throw(delta: float) -> void:
+	if throwing:
+		throw_timer-=delta
+		if throw_timer<=0:release_throw()
+	if thrown==null:return
+	var old:=thrown.global_position
+	throw_velocity.y-=delta*9.8
+	var next:=old+throw_velocity*delta
+	var hit:=ray(old+Vector3.UP*0.15,next+Vector3.UP*0.15)
+	if not hit.is_empty() or next.y<0:
+		var ground:=ray(old+Vector3.UP*2,old-Vector3.UP*3)
+		var at:=old
+		if not ground.is_empty():at.y=ground.position.y
+		else:at.y=0
+		finish_item_drop(thrown,at)
+		thrown=null
+		print("THROW_LAND_OK")
+	else:
+		thrown.global_position=next
+		thrown.rotate_object_local(Vector3.RIGHT,delta*4.0)
+
 func request_jump() -> void:
-	if mantle_time>=0.0 or roll_timer>0 or held!=null:
+	if mantle_time>=0.0 or roll_timer>0 or held!=null or combat.busy() or pending_pickup!=null or throwing:
 		return
 	jump_queued=true
 
 func toggle_crouch() -> void:
-	if not player.is_on_floor() or mantle_time>=0:
+	if not player.is_on_floor() or mantle_time>=0 or roll_timer>0 or held!=null or combat.busy():
 		return
 	if crouched:
 		# Check standing clearance using the complete upright capsule.
@@ -656,6 +786,9 @@ func _physics_process(delta: float) -> void:
 		var b:=Input.is_joy_button_pressed(j,JOY_BUTTON_B)
 		if b and not pad_crouch: toggle_crouch()
 		pad_crouch=b
+		var atk:=Input.is_joy_button_pressed(j,JOY_BUTTON_RIGHT_SHOULDER)
+		if atk and not pad_attack:attack_combo()
+		pad_attack=atk
 		var pressed:=Input.is_joy_button_pressed(j,JOY_BUTTON_X)
 		if pressed and not gamepad_action: do_action()
 		gamepad_action=pressed
@@ -669,11 +802,21 @@ func _physics_process(delta: float) -> void:
 	if held!=null: speed=1.05
 	var target:=wish*speed
 	var before:=player.position
+	update_throw(delta)
+	combat.tick(delta)
+	if combat.busy():
+		player.velocity=Vector3.DOWN*0.1
+		player.move_and_slide()
+		update_camera(delta,0.0)
+		return
 	if roll_timer>0:
 		roll_timer=maxf(0,roll_timer-delta)
 		player.velocity=roll_dir*3.0+Vector3.DOWN*0.1
 		player.move_and_slide()
 		if roll_timer<=0:
+			capsule_shape.height=1.75
+			player_collider.position.y=0.875
+			roll_restore=false
 			print("ROLL_OK")
 			play_clip("idle",1.0)
 		update_camera(delta,3.0)
@@ -686,7 +829,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		interact_time=maxf(0,interact_time-delta)
 		land_time=maxf(0,land_time-delta)
-		if (d.length()>0.1 or jump_queued) and pending_pickup==null:
+		if (d.length()>0.1 or jump_queued) and pending_pickup==null and not throwing:
 			interact_time=0
 			active_action=""
 		if interact_time>0: target=Vector3.ZERO
@@ -731,7 +874,7 @@ func _physics_process(delta: float) -> void:
 			play_clip("jump_air",1.0)
 		var actual:=Vector2(player.position.x-before.x,player.position.z-before.z).length()/maxf(delta,0.001)
 		if not airborne and land_time<=0 and interact_time<=0:
-			if held!=null and actual>0.08: play_clip("carry",1.0)
+			if held!=null: play_clip("carry" if actual>0.08 else "carry_idle",1.0)
 			elif crouched: play_clip("crouch_walk" if actual>0.10 else "crouch_idle",clampf(actual/0.8,0.65,1.3) if actual>0.10 else 1.0)
 			elif actual>2.0:
 				play_clip("sprint" if actual>3.3 else "run",1.0)
@@ -767,6 +910,7 @@ func update_camera(delta: float,actual: float) -> void:
 	camera.look_at(pivot)
 	state_label.text="%s  /  %.1f m/s" % [current_clip,actual]
 	traversal_label.text="Jumps %d   •   Landings %d   •   Mantle %s" % [jump_count,landed_count,"DONE" if reached_mantle else "READY"]
+	combat_label.text=combat.status_text()
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT or what==NOTIFICATION_APPLICATION_PAUSED:
@@ -783,7 +927,7 @@ func _input(event: InputEvent) -> void:
 				move_finger=event.index
 				update_joystick(event.position)
 				get_viewport().set_input_as_handled()
-			elif orbit_finger<0 and event.position.x>get_viewport().get_visible_rect().size.x*0.48 and event.position.y<get_viewport().get_visible_rect().size.y*0.57:
+			elif orbit_finger<0 and event.position.x>get_viewport().get_visible_rect().size.x*0.48 and event.position.x<get_viewport().get_visible_rect().size.x-245:
 				orbit_finger=event.index
 				get_viewport().set_input_as_handled()
 		else:
@@ -830,6 +974,9 @@ func _input(event: InputEvent) -> void:
 		elif event.physical_keycode==KEY_SPACE:
 			request_jump()
 			get_viewport().set_input_as_handled()
+		elif event.physical_keycode==KEY_G:
+			attack_combo()
+			get_viewport().set_input_as_handled()
 		elif event.physical_keycode==KEY_F:
 			start_roll()
 			get_viewport().set_input_as_handled()
@@ -841,6 +988,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
+	if not pose_capture and held!=null:update_carry()
 	if capture:
 		elapsed += delta
 		if elapsed>1.7:
@@ -923,20 +1071,50 @@ func smoke_test() -> void:
 	if held==null:
 		get_tree().quit(31)
 		return
-	drop_item()
-	if held!=null:
+	if not start_throw():
 		get_tree().quit(32)
 		return
-	print("YARD_SMOKE_OK traversal, roll, punch clips, pickup and drop")
+	for i in range(220):await get_tree().physics_frame
+	if held!=null or thrown!=null:
+		get_tree().quit(33)
+		return
+	# Test real swept hand contact against the same rigged sparring target.
+	for clip in ["punch","punch_cross","hook"]:
+		combat.reset()
+		player.position=combat.dummy.position+Vector3(0,0,-0.73)
+		player.velocity=Vector3.ZERO
+		facing=Vector3(0,0,1)
+		visual.rotation.y=0
+		for i in range(15):await get_tree().physics_frame
+		if not attack_combo(clip):
+			get_tree().quit(34)
+			return
+		for i in range(180):await get_tree().physics_frame
+		if combat.hit_count!=1:
+			push_error("Expected exactly one strike contact "+clip+" got "+str(combat.hit_count))
+			get_tree().quit(35)
+			return
+	combat.reset()
+	player.position=Vector3(5,0.015,-5)
+	player.velocity=Vector3.ZERO
+	for i in range(15):await get_tree().physics_frame
+	attack_combo("punch")
+	for i in range(180):await get_tree().physics_frame
+	if combat.hit_count!=0:
+		get_tree().quit(36)
+		return
+	print("COMBAT_CONTACT_OK all three strikes, one hit per attack, out-of-range miss")
+	print("YARD_SMOKE_OK traversal, grounded roll, carry, throw, combat contact")
 	get_tree().quit(0)
 
 func render_pose_sheet() -> void:
 	set_physics_process(false)
+	combat.dummy.hide()
 	player.position=Vector3(0,0,-2)
 	visual.rotation.y=0
 	camera.position=Vector3(2.8,1.5,0.5)+player.position
 	camera.look_at(player.position+Vector3.UP*0.95)
-	for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry"]:
+	for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand"]:
 		for i in range(3):
 			anim.play(clip,0)
 			anim.seek(anim.get_animation(clip).length*(0.15+0.3*i),true)
