@@ -193,9 +193,8 @@ func place_prop(key: String,pos: Vector3,rot: float) -> void:
 func play_clip(name: String,speed: float) -> void:
 	if current_clip != name:
 		current_clip = name
-		anim.play(name,0.19,speed)
-	else:
-		anim.speed_scale = speed
+		anim.play(name,0.19,1.0)
+	anim.speed_scale = speed
 
 func setup_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -268,6 +267,7 @@ func command(item: String) -> void:
 			player.position = Vector3(0,0.08,-2)
 			player.velocity = Vector3.ZERO
 			checkpoint = 0
+			waypoint.show()
 			waypoint.position = checkpoints[0]+Vector3(0,1.5,0)
 			waypoint.text = "01  /  INSPECT"
 			task_label.text = "Inspect checkpoint 01"
@@ -321,7 +321,7 @@ func _physics_process(delta: float) -> void:
 	heading += (float(Input.is_physical_key_pressed(KEY_Q))-float(Input.is_physical_key_pressed(KEY_R)))*delta*1.7
 	var d := input_vector()
 	var fwd := Vector3(-sin(heading),0,-cos(heading))
-	var right := Vector3(-cos(heading),0,sin(heading))
+	var right := Vector3(cos(heading),0,-sin(heading))
 	var wish := (right*d.x-fwd*d.y).limit_length()
 	var brisk := sprint_touch or Input.is_physical_key_pressed(KEY_SHIFT)
 	var speed := BRISK_SPEED if brisk else WALK_SPEED
