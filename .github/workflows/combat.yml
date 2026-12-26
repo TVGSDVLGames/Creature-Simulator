@@ -21,9 +21,7 @@ jobs:
         with:
           path: |
             cache
-            game/assets
-            game/environment
-          key: combat-source-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py') }}
+          key: combat-source-v2-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py') }}
       - name: Fetch authentic 2K rigged human assets
         run: |
           npm install --no-audit --no-fund
