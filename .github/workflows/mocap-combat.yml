@@ -1,7 +1,7 @@
 name: Publish playable industrial yard
 on:
   push:
-    branches: [winterwood-combat-web]
+    branches: [winterwood-mocap-combat]
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,7 +21,7 @@ jobs:
         with:
           path: |
             cache
-          key: combat-source-v2-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py') }}
+          key: combat-source-v3-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py','mocap.mjs') }}
       - name: Fetch authentic 2K rigged human assets
         run: |
           npm install --no-audit --no-fund
@@ -44,6 +44,7 @@ jobs:
           timeout 90 godot --headless --path game -- --smoke 2>&1 | tee /tmp/human.log
           grep 'YARD_SMOKE_OK' /tmp/human.log
           grep 'COMBAT_CONTACT_OK' /tmp/human.log
+          grep 'CMU_PLAYBACK_OK' /tmp/human.log
       - name: Render actual Godot screenshot
         run: |
           xvfb-run -a godot --path game --rendering-method gl_compatibility -- --capture
@@ -56,7 +57,8 @@ jobs:
           from PIL import Image, ImageDraw
           import pathlib
           src=pathlib.Path.home()/".local/share/godot/app_userdata/Winterwood Combat Lab"
-          for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand"]:
+          for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground","vault"]:
+              if not (src/f"pose_{clip}_0.png").exists(): continue
               sheet=Image.new("RGB",(960,320))
               for i in range(3):
                   im=Image.open(src/f"pose_{clip}_{i}.png").convert("RGB")
@@ -77,6 +79,8 @@ jobs:
           cp game/assets/manifest.json web/manifest.json
           cp game/environment/CREDITS.txt web/ENVIRONMENT-CREDITS.txt
           cp game/assets/TRAVERSAL-CREDITS.txt web/
+          cp game/assets/CMU-CREDITS.txt web/
+          if test -f game/assets/VAULT-CREDITS.txt; then cp game/assets/VAULT-CREDITS.txt web/; fi
           ls -lh web
           find web -type f -size +95M -print | tee /tmp/large-files
           test ! -s /tmp/large-files
@@ -85,8 +89,8 @@ jobs:
           git config user.name "Winterwood Build"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f web
-          git commit -m "Publish Godot combat lab [skip ci]"
-          git push origin HEAD:winterwood-combat-web
+          git commit -m "Publish Godot mocap combat lab [skip ci]"
+          git push origin HEAD:winterwood-mocap-combat
           HASH=$(git rev-parse HEAD)
           echo "PLAY_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/index.html"
           echo "SCREENSHOT_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/preview.png"

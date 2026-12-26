@@ -1,3 +1,4 @@
+import { loadMocap } from './mocap.mjs';
 import { quat, vec3 } from 'gl-matrix';
 import { mkdir,writeFile,readdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -39,6 +40,7 @@ async function getDocs(io,get){
   console.log('UAL_SOURCE',file,doc.getRoot().listAnimations().map(a=>a.getName()).join(','));
   docs.push(doc);
  }
+ docs.push(...await loadMocap(io,get));
  return docs;
 }
 const Q=()=>quat.create(),V=()=>vec3.create();
@@ -73,7 +75,11 @@ export async function addTraversal(targetDoc,io,get){
   hit_chest:['Hit_Chest'],
   hit_head:['Hit_Head'],
   hit_heavy:['Hit_Knockback'],
-  throw_overhand:['OverhandThrow']
+  throw_overhand:['OverhandThrow'],
+  front_kick:['CMU_Front_Kick'],
+  roundhouse:['CMU_Roundhouse'],
+  pickup_ground:['CMU_Ground_Pickup'],
+  vault:['Parkour_Vault']
  };
  const result=[];
  for(const [name,aliases] of Object.entries(specs)){
@@ -82,13 +88,16 @@ export async function addTraversal(targetDoc,io,get){
    clip=lib.getRoot().listAnimations().find(a=>aliases.some(x=>norm(x)===norm(a.getName())));
    if(clip){source=lib;break;}
   }
+  if(!clip&&name==='vault'){console.warn('No dedicated vault source; not enabling vault');continue;}
   if(!clip)throw Error('No authored clip '+name+' '+aliases.join(','));
   const nodes=source.getRoot().listNodes();
   const joints=source.getRoot().listSkins()[0]?.listJoints()??nodes;
   const smap=new Map(joints.map(n=>[role(n.getName()),n]).filter(x=>x[0]));
   const pairs=[...targetMap].filter(([r])=>smap.has(r));
   console.log('RETARGET_ROLES',name,JSON.stringify(pairs.map(([r,n])=>[r,smap.get(r).getName(),n.getName()])));
-  for(const req of ['hips','lupperarm','rupperarm','lthigh','rthigh','lcalf','rcalf','lfoot','rfoot'])if(!pairs.some(([r])=>r===req))throw Error('Missing required joint '+req+' '+JSON.stringify(joints.map(n=>n.getName())));
+  const missing=['hips','lupperarm','rupperarm','lthigh','rthigh','lcalf','rcalf','lfoot','rfoot'].filter(req=>!pairs.some(([r])=>r===req));
+  if(missing.length&&name==='vault'){console.warn('Vault skeleton incompatible',missing);continue;}
+  if(missing.length)throw Error('Missing required joints '+missing+' '+JSON.stringify(joints.map(n=>n.getName())));
   const channels=new Map();let duration=0;
   for(const ch of clip.listChannels()){
    const node=ch.getTargetNode(),type=ch.getTargetPath();
@@ -97,6 +106,8 @@ export async function addTraversal(targetDoc,io,get){
    channels.get(node)[type]=ch.getSampler();
    duration=Math.max(duration,ch.getSampler().getInput().getMax([])[0]);
   }
+  let startTime=0;
+  if(name==='vault'&&duration>6.0){startTime=3.50;duration=Math.min(duration,5.85)-startTime;}
   // World-space rest-pose delta, aligned by left/right shoulder axis.
   const restS=new Map(),restT=new Map();
   for(const n of nodes)restS.set(n,quat.normalize(Q(),n.getWorldRotation()));
@@ -113,7 +124,7 @@ export async function addTraversal(targetDoc,io,get){
   const hipsLocal=hipsT.getTranslation();
   let firstHip=null;
   for(let frame=0;frame<frames;frame++){
-   const t=duration*frame/(frames-1);times[frame]=t;
+   const localTime=duration*frame/(frames-1);const t=startTime+localTime;times[frame]=localTime;
    const sg=new Map(),sp=new Map();
    function sourceWorld(n){
     if(!n)return Q();
@@ -158,9 +169,9 @@ export async function addTraversal(targetDoc,io,get){
    const base=name.startsWith('crouch')?srcRestHip:firstHip;
    let y=(h[1]-base[1])*scale;
    // World movement is collision driven. Keep only modest animated hip bob.
-   if(name==='mantle')y=0;
+   if(name==='mantle'||name==='vault')y=0;
    y=Math.max(-0.55,Math.min(0.16,y));
-   if(name==='roll'){
+   if(['roll','front_kick','roundhouse','pickup_ground'].includes(name)){
     const positions=new Map();
     function posedPosition(n){
      if(!n)return V();
@@ -170,7 +181,7 @@ export async function addTraversal(targetDoc,io,get){
      const p=vec3.add(V(),posedPosition(parent),vec3.transformQuat(V(),local,targetWorld(parent)));
      positions.set(n,p);return p;
     }
-    const contacts={hips:0.12,spine1:0.14,spine2:0.14,spine3:0.15,head:0.105,lhand:0.045,rhand:0.045,lforearm:0.055,rforearm:0.055,lfoot:0.065,rfoot:0.065,ltoe:0.025,rtoe:0.025,lcalf:0.045,rcalf:0.045};
+    const contacts=name==='roll'?{hips:0.12,spine1:0.14,spine2:0.14,spine3:0.15,head:0.105,lhand:0.045,rhand:0.045,lforearm:0.055,rforearm:0.055,lfoot:0.065,rfoot:0.065,ltoe:0.025,rtoe:0.025,lcalf:0.045,rcalf:0.045}:{lfoot:0.065,rfoot:0.065,ltoe:0.025,rtoe:0.025};
     let lowest=Infinity;
     for(const [roleName,radius] of Object.entries(contacts)){
      const node=targetMap.get(roleName);
@@ -191,7 +202,7 @@ export async function addTraversal(targetDoc,io,get){
   for(const [node,values] of rotations)track(node,'rotation',values,'VEC4');
   track(hipsT,'translation',pos,'VEC3');
   console.log('TRAVERSAL_IMPORTED',name,clip.getName(),pairs.length,'joints',duration);
-  result.push({name,source:'Quaternius '+clip.getName(),tracks:pairs.length+1,duration});
+  result.push({name,source:clip.getName().startsWith('CMU_')?'CMU / Bruce Hahne '+clip.getName():name==='vault'?'hhtools Parkour Mocap Apache-2.0':'Quaternius '+clip.getName(),tracks:pairs.length+1,duration});
  }
  const carry=root.listAnimations().find(a=>a.getName()==='carry');
  const idle=root.listAnimations().find(a=>a.getName()==='idle');

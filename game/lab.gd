@@ -28,6 +28,12 @@ var throwing := false
 var roll_restore := false
 var pad_attack := false
 var combat_label: Label
+var vault_time := -1.0
+var vault_start := Vector3.ZERO
+var vault_end := Vector3.ZERO
+var vault_height := 0.0
+var vault_duration := 1.0
+var vault_done := 0
 var capsule_shape: CapsuleShape3D
 var player_collider: CollisionShape3D
 var crouched := false
@@ -137,7 +143,7 @@ func _ready() -> void:
 		push_error("Missing compatible skeleton or animations")
 		get_tree().quit(4)
 		return
-	for clip in ["run","sprint","crouch_idle","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand"]:
+	for clip in ["run","sprint","crouch_idle","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground"]:
 		if not anim.has_animation(clip):
 			push_error("Missing imported traversal animation "+clip)
 			get_tree().quit(12)
@@ -444,6 +450,7 @@ func command(item: String) -> void:
 			pending_pickup=null
 			if held!=null: drop_item()
 			mantle_time=-1.0
+			vault_time=-1.0
 			airborne=false
 			land_time=0.0
 			crouched=false
@@ -458,8 +465,8 @@ func command(item: String) -> void:
 			play_clip("idle",1.0)
 
 func perform_action(key: String) -> bool:
-	if key in ["punch","cross","hook"]:
-		return attack_combo({"punch":"punch","cross":"punch_cross","hook":"hook"}[key])
+	if key in ["punch","cross","hook","front_kick","roundhouse"]:
+		return attack_combo({"punch":"punch","cross":"punch_cross","hook":"hook","front_kick":"front_kick","roundhouse":"roundhouse"}[key])
 	if key=="throw": return start_throw()
 	if combat.busy() or throwing: return false
 	if key=="roll":
@@ -525,7 +532,7 @@ func input_vector() -> Vector2:
 	return d.limit_length()
 
 func attack_combo(clip: String="") -> bool:
-	if not player.is_on_floor() or crouched or mantle_time>=0 or roll_timer>0 or held!=null or pending_pickup!=null or throwing: return false
+	if not player.is_on_floor() or crouched or mantle_time>=0 or vault_time>=0 or roll_timer>0 or held!=null or pending_pickup!=null or throwing: return false
 	interact_time=0
 	player.velocity.x=0
 	player.velocity.z=0
@@ -553,11 +560,11 @@ func start_pickup() -> bool:
 	var nearest: Node3D
 	var distance:=2.0
 	for item in pickup_nodes:
-		if is_instance_valid(item) and item!=thrown and item.global_position.y>player.global_position.y+0.25 and item.global_position.distance_to(player.global_position)<distance:
+		if is_instance_valid(item) and item!=thrown and item.global_position.distance_to(player.global_position)<distance:
 			nearest=item
 			distance=item.global_position.distance_to(player.global_position)
 	if nearest==null:
-		task_label.text="Use the raised red crate on the wooden box."
+		task_label.text="Move close to a red crate to pick it up."
 		return false
 	pending_pickup=nearest
 	var dir:=nearest.global_position-player.global_position
@@ -565,9 +572,10 @@ func start_pickup() -> bool:
 	if dir.length()>0.01:
 		facing=dir.normalized()
 		visual.rotation.y=atan2(facing.x,facing.z)
-	interact_time=anim.get_animation("pickup").length
+	var pickup_clip:="pickup_ground" if nearest.global_position.y-player.global_position.y<0.3 else "pickup"
+	interact_time=anim.get_animation(pickup_clip).length
 	pickup_timer=interact_time*0.55
-	play_clip("pickup",1.0)
+	play_clip(pickup_clip,1.0)
 	player.velocity.x=0
 	player.velocity.z=0
 	return true
@@ -680,7 +688,7 @@ func update_throw(delta: float) -> void:
 		thrown.rotate_object_local(Vector3.RIGHT,delta*4.0)
 
 func request_jump() -> void:
-	if mantle_time>=0.0 or roll_timer>0 or held!=null or combat.busy() or pending_pickup!=null or throwing:
+	if mantle_time>=0.0 or vault_time>=0 or roll_timer>0 or held!=null or combat.busy() or pending_pickup!=null or throwing:
 		return
 	jump_queued=true
 
@@ -711,6 +719,65 @@ func ray(from: Vector3,to: Vector3) -> Dictionary:
 	var query := PhysicsRayQueryParameters3D.create(from,to)
 	query.exclude=[player.get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(query)
+
+func try_vault() -> bool:
+	if not anim.has_animation("vault") or crouched or vault_time>=0 or mantle_time>=0: return false
+	var forward:=facing.normalized()
+	var front:=ray(player.position+Vector3.UP*0.38,player.position+Vector3.UP*0.38+forward*1.2)
+	if front.is_empty() or absf(front.normal.y)>0.3:return false
+	var probe: Vector3=front.position+forward*0.24
+	var top:=ray(probe+Vector3.UP*1.0,probe-Vector3.UP*0.2)
+	if top.is_empty() or top.normal.y<0.8:return false
+	var height: float=top.position.y-player.position.y
+	if height<0.35 or height>0.85:return false
+	var landing: Dictionary={}
+	for step in range(4,11):
+		var ahead: Vector3=front.position+forward*(step*0.22)
+		var hit:=ray(Vector3(ahead.x,player.position.y+1.2,ahead.z),Vector3(ahead.x,player.position.y-0.35,ahead.z))
+		if not hit.is_empty() and hit.normal.y>0.8 and hit.position.y<player.position.y+0.18:
+			var further:=ray(Vector3(ahead.x,player.position.y+0.42,ahead.z),Vector3(ahead.x,player.position.y+0.42,ahead.z)+forward*0.35)
+			if further.is_empty():
+				landing=hit
+				break
+	if landing.is_empty():return false
+	var goal: Vector3=landing.position+Vector3.UP*0.04+forward*0.34
+	var check_shape:=CapsuleShape3D.new()
+	check_shape.radius=0.28
+	check_shape.height=1.7
+	var query:=PhysicsShapeQueryParameters3D.new()
+	query.shape=check_shape
+	query.transform=Transform3D(Basis.IDENTITY,goal+Vector3.UP*0.91)
+	query.exclude=[player.get_rid()]
+	if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():return false
+	vault_start=player.position
+	vault_end=goal
+	vault_height=height+0.16
+	vault_time=0
+	vault_duration=1.05
+	player.velocity=Vector3.ZERO
+	play_clip("vault",anim.get_animation("vault").length/vault_duration)
+	print("VAULT_START")
+	return true
+
+func update_vault(delta: float) -> void:
+	vault_time+=delta
+	var t:=clampf(vault_time/vault_duration,0,1)
+	var forward:=smoothstep(0.22,0.85,t)
+	var lift:=smoothstep(0,0.24,t)*(1.0-smoothstep(0.82,1.0,t))
+	var at:=vault_start.lerp(vault_end,forward)
+	at.y+=vault_height*lift
+	var motion:=at-player.position
+	if player.test_move(player.global_transform,motion) and t<0.94:
+		vault_time=-1
+		airborne=true
+		player.velocity=Vector3.ZERO
+		return
+	player.position=at
+	if t>=1:
+		vault_time=-1
+		vault_done+=1
+		play_clip("idle",1.0)
+		print("VAULT_OK")
 
 func try_mantle() -> bool:
 	if crouched or mantle_time>=0:
@@ -824,7 +891,9 @@ func _physics_process(delta: float) -> void:
 	if pending_pickup!=null:
 		pickup_timer-=delta
 		if pickup_timer<=0: attach_item()
-	if mantle_time>=0:
+	if vault_time>=0:
+		update_vault(delta)
+	elif mantle_time>=0:
 		update_mantle(delta)
 	else:
 		interact_time=maxf(0,interact_time-delta)
@@ -839,7 +908,7 @@ func _physics_process(delta: float) -> void:
 		if jump_queued:
 			jump_queued=false
 			if player.is_on_floor() and not crouched:
-				if try_mantle():
+				if (brisk and try_vault()) or try_mantle():
 					update_camera(delta,0.0)
 					return
 				player.velocity.y=JUMP_SPEED
@@ -974,6 +1043,9 @@ func _input(event: InputEvent) -> void:
 		elif event.physical_keycode==KEY_SPACE:
 			request_jump()
 			get_viewport().set_input_as_handled()
+		elif event.physical_keycode==KEY_H:
+			attack_combo("front_kick")
+			get_viewport().set_input_as_handled()
 		elif event.physical_keycode==KEY_G:
 			attack_combo()
 			get_viewport().set_input_as_handled()
@@ -1104,6 +1176,15 @@ func smoke_test() -> void:
 		get_tree().quit(36)
 		return
 	print("COMBAT_CONTACT_OK all three strikes, one hit per attack, out-of-range miss")
+	for clip in ["front_kick","roundhouse","pickup_ground"]:
+		if not rig.play_clip(clip,1.0,true):
+			get_tree().quit(37)
+			return
+		anim.advance(0.3)
+		if not anim.is_playing():
+			get_tree().quit(38)
+			return
+	print("CMU_PLAYBACK_OK three authored mocap clips")
 	print("YARD_SMOKE_OK traversal, grounded roll, carry, throw, combat contact")
 	get_tree().quit(0)
 
@@ -1114,7 +1195,8 @@ func render_pose_sheet() -> void:
 	visual.rotation.y=0
 	camera.position=Vector3(2.8,1.5,0.5)+player.position
 	camera.look_at(player.position+Vector3.UP*0.95)
-	for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand"]:
+	for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground","vault"]:
+		if not anim.has_animation(clip):continue
 		for i in range(3):
 			anim.play(clip,0)
 			anim.seek(anim.get_animation(clip).length*(0.15+0.3*i),true)

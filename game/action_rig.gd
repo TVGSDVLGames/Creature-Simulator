@@ -17,6 +17,8 @@ const ACTIONS := {
 	"punch":{"clip":"punch","label":"Punch","seconds":0.0},
 	"cross":{"clip":"punch_cross","label":"Cross punch","seconds":0.0},
 	"hook":{"clip":"hook","label":"Hook punch","seconds":0.0},
+	"front_kick":{"clip":"front_kick","label":"Front kick","seconds":0.0},
+	"roundhouse":{"clip":"roundhouse","label":"Roundhouse kick","seconds":0.0},
 	"throw":{"clip":"throw_overhand","label":"Throw carried crate","seconds":0.0},
 	"roll":{"clip":"roll","label":"Dodge roll","seconds":0.0},
 	"pickup":{"clip":"pickup","label":"Pick up / drop","seconds":0.0}

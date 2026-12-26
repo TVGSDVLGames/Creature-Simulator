@@ -1,7 +1,7 @@
 extends Node
 
 const ATTACKS := ["punch","punch_cross","hook"]
-const DAMAGE := {"punch":12,"punch_cross":17,"hook":24}
+const DAMAGE := {"punch":12,"punch_cross":17,"hook":24,"front_kick":20,"roundhouse":30}
 var player: CharacterBody3D
 var visual: Node3D
 var rig: Node
@@ -81,7 +81,7 @@ func hands() -> Array[Vector3]:
 	var result: Array[Vector3]=[]
 	var sk: Skeleton3D=rig.skeleton
 	for side in ["L","R"]:
-		var index:=sk.find_bone("Bip01 "+side+" Hand")
+		var index:=sk.find_bone("Bip01 "+side+(" Toe0" if clip in ["front_kick","roundhouse"] else " Hand"))
 		if index>=0:result.append(sk.global_transform*sk.get_bone_global_pose(index).origin)
 	return result
 
@@ -89,10 +89,10 @@ func contact(old: Vector3,now: Vector3) -> bool:
 	# Swept fist segment against the target's chest/head volume.
 	var to:=dummy.global_position-player.global_position
 	to.y=0
-	if to.length()>1.55 or to.length()<0.01:return false
+	if to.length()>(1.8 if clip in ["front_kick","roundhouse"] else 1.55) or to.length()<0.01:return false
 	var face:=visual.global_basis.z.normalized()
 	if face.dot(to.normalized())<0.3:return false
-	for height in [0.92,1.16,1.40,1.61]:
+	for height in ([0.46,0.70,0.94,1.18,1.42,1.65] if clip in ["front_kick","roundhouse"] else [0.92,1.16,1.40,1.61]):
 		var center:=dummy.global_position+Vector3.UP*height
 		var nearest:=Geometry3D.get_closest_point_to_segment(center,old,now)
 		if nearest.distance_to(center)>0.43:continue
@@ -116,7 +116,7 @@ func tick(delta: float) -> void:
 				did_hit=true
 				health=maxi(0,health-int(DAMAGE[clip]))
 				hit_count+=1
-				var reaction:="hit_heavy" if clip=="hook" else ("hit_head" if clip=="punch_cross" else "hit_chest")
+				var reaction:="hit_heavy" if clip in ["hook","roundhouse"] else ("hit_head" if clip=="punch_cross" else "hit_chest")
 				dummy.rotation.y=atan2(player.position.x-dummy.position.x,player.position.z-dummy.position.z)
 				dummy_anim.play(reaction,0.05)
 				reaction_timer=dummy_anim.get_animation(reaction).length
