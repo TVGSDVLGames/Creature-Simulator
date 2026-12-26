@@ -30,7 +30,10 @@ const checksums = new Map();
 for(const a of [...(index.avatars??[]),...(highIndex.avatars??[])])for(const level of Object.values(a.levels??{}))if(level.file)checksums.set(level.file,level.sha256);
 for(const a of index.animations?.files??[])checksums.set('animations/'+a.file,a.sha256);
 async function retrieve(file){if(!checksums.get(file))throw Error('Not in source manifest: '+file);const local=highFiles.find(p=>path.basename(p)===path.basename(file));const data=local?await readFile(local):await get(BASE+file);if(hash(data)!==checksums.get(file))throw Error('Source hash mismatch '+file);const dest=path.join('cache',path.basename(file));await writeFile(dest,data);return {dest,data};}
-const names=process.argv.slice(2).length?process.argv.slice(2):['Male_Adult_01','Female_Adult_01','Male_Adult_09','Female_Adult_15'];
+const available=highFiles.map(p=>path.basename(p)).filter(n=>n.endsWith('.high.glb'));
+const selected=available.find(n=>/^Military_Male_01\.high\.glb$/i.test(n))??available.find(n=>/^(Military|Security)_Male_.*\.high\.glb$/i.test(n))??'Male_Adult_01.high.glb';
+const names=[selected.replace('.high.glb','')];
+console.log('Selected',names[0]);
 const animations={};const manifest=[];
 for(const gender of ['male','female']){
   const file='animations/rocketbox-anims-'+gender+'.glb';
@@ -66,7 +69,13 @@ for(const name of names){
    const target=byName.get(channel.getTargetNode()?.getName());
    if(!target||!['translation','rotation','scale'].includes(channel.getTargetPath()))continue;
    const old=channel.getSampler();
-   const sampler=doc.createAnimationSampler().setInput(accessor(old.getInput())).setOutput(accessor(old.getOutput())).setInterpolation(old.getInterpolation());
+   let output=accessor(old.getOutput());
+   if(['walk','stroll','walk_start','walk_stop'].includes(original.getName()) && /pelvis/i.test(target.getName()) && channel.getTargetPath()==='translation'){
+    const values=new Float32Array(old.getOutput().getArray());const x=values[0],z=values[2];
+    for(let k=0;k<values.length;k+=3){values[k]=x;values[k+2]=z;}
+    output=doc.createAccessor('InPlacePelvis').setType('VEC3').setArray(values).setBuffer(buffer);
+   }
+   const sampler=doc.createAnimationSampler().setInput(accessor(old.getInput())).setOutput(output).setInterpolation(old.getInterpolation());
    anim.addSampler(sampler);
    anim.addChannel(doc.createAnimationChannel().setTargetNode(target).setTargetPath(channel.getTargetPath()).setSampler(sampler));
    count++;

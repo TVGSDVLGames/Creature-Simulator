@@ -1,7 +1,7 @@
-name: Publish actual Godot human lab WebAssembly
+name: Publish playable industrial yard
 on:
   push:
-    branches: [winterwood-human-web]
+    branches: [winterwood-yard-web]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,7 +17,8 @@ jobs:
       - name: Fetch authentic 2K rigged human assets
         run: |
           npm install --no-audit --no-fund
-          node fetch.mjs Male_Adult_01 Female_Adult_01
+          node fetch.mjs
+          python3 fetch_environment.py
       - name: Install Godot and non-threaded web templates
         run: |
           curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/godot.zip
@@ -28,16 +29,16 @@ jobs:
           unzip -q /tmp/templates.zip 'templates/web_nothreads_release.zip' 'templates/web_nothreads_debug.zip' -d /tmp/templates
           mkdir -p ~/.local/share/godot/export_templates/4.4.1.stable
           cp /tmp/templates/templates/*.zip ~/.local/share/godot/export_templates/4.4.1.stable/
-      - name: Import and verify 50 original animation clips
+      - name: Import and verify real skeletal controller and level
         run: |
           godot --headless --editor --path game --import
           timeout 90 godot --headless --path game -- --smoke 2>&1 | tee /tmp/human.log
-          grep 'ALL_HUMANS_PLAYBACK_OK 2' /tmp/human.log
+          grep 'YARD_SMOKE_OK' /tmp/human.log
       - name: Render actual Godot screenshot
         run: |
           xvfb-run -a godot --path game --rendering-method gl_compatibility -- --capture
           mkdir -p web
-          cp "$HOME/.local/share/godot/app_userdata/Winterwood Human Asset Lab/human-lab.png" web/preview.png
+          cp "$HOME/.local/share/godot/app_userdata/Winterwood Industrial Yard/yard.png" web/preview.png
           test -s web/preview.png
       - name: Export real Godot web build
         run: |
@@ -47,6 +48,7 @@ jobs:
           test -s web/index.wasm
           cp game/assets/LICENSE-ROCKETBOX.md web/
           cp game/assets/manifest.json web/manifest.json
+          cp game/environment/CREDITS.txt web/ENVIRONMENT-CREDITS.txt
           ls -lh web
           find web -type f -size +95M -print | tee /tmp/large-files
           test ! -s /tmp/large-files
@@ -55,8 +57,8 @@ jobs:
           git config user.name "Winterwood Build"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f web
-          git commit -m "Publish Godot human web demo [skip ci]"
-          git push origin HEAD:winterwood-human-web
+          git commit -m "Publish Godot industrial yard [skip ci]"
+          git push origin HEAD:winterwood-yard-web
           HASH=$(git rev-parse HEAD)
           echo "PLAY_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/index.html"
           echo "SCREENSHOT_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/preview.png"
@@ -76,8 +78,11 @@ jobs:
           await p.goto('http://127.0.0.1:8080/index.html',{waitUntil:'networkidle',timeout:120000});
           await p.waitForFunction(()=>document.querySelector('canvas')?.width>0,{timeout:120000});
           await p.waitForTimeout(10000);
+          await p.locator('canvas').click({position:{x:640,y:360}});
+          await p.keyboard.down('w'); await p.waitForTimeout(1800); await p.keyboard.up('w');
           await p.screenshot({path:'/tmp/browser-render.png'});
-          if(!lines.some(l=>l.includes('HUMAN_OK'))) throw Error('Godot scene startup not confirmed in browser console');
+          if(!lines.some(l=>l.includes('CONTROLLER_MOVE_OK'))) throw Error('Browser movement not confirmed');
+          if(!lines.some(l=>l.includes('YARD_READY'))) throw Error('Godot scene startup not confirmed in browser console');
           await b.close();
           console.log('BROWSER_RUNTIME_OK');
           JS

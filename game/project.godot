@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="Winterwood Human Asset Lab"
+config/name="Winterwood Industrial Yard"
 run/main_scene="res://lab.tscn"
 [display]
 window/size/viewport_width=1280
@@ -9,3 +9,6 @@ window/stretch/mode="canvas_items"
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+
+[physics]
+3d/default_gravity=9.8
