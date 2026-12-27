@@ -1,7 +1,7 @@
 extends Node
 
 const ATTACKS := ["punch","punch_cross","hook"]
-const PLAY_RATE := {"punch":1.18,"punch_cross":1.12,"hook":1.05,"front_kick":1.32,"roundhouse":1.15}
+const PLAY_RATE := {"punch":1.0,"punch_cross":1.0,"hook":0.92,"front_kick":1.2,"roundhouse":1.2}
 const DAMAGE := {"punch":12,"punch_cross":17,"hook":24,"front_kick":20,"roundhouse":30}
 var player: CharacterBody3D
 var visual: Node3D
@@ -81,7 +81,7 @@ func start(requested: String,direction: Vector3) -> bool:
 	buffered=""
 	did_hit=false
 	previous_hands=hands()
-	info="ATTACK: "+clip.to_upper()
+	info="ATTACK: "+("SIDE KICK" if clip=="roundhouse" else clip.to_upper())
 	print("STRIKE_START ",clip)
 	return true
 
@@ -139,7 +139,7 @@ func tick(delta: float) -> void:
 				dummy.rotation.y=atan2(player.position.x-dummy.position.x,player.position.z-dummy.position.z)
 				dummy_anim.play(reaction,0.05)
 				reaction_timer=dummy_anim.get_animation(reaction).length
-				info="HIT • "+clip.to_upper()+"  -"+str(DAMAGE[clip])
+				info="HIT • "+("SIDE KICK" if clip=="roundhouse" else clip.to_upper())+"  -"+str(DAMAGE[clip])
 				print("STRIKE_HIT ",clip," health=",health)
 				refresh()
 				break
