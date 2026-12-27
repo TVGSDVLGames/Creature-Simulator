@@ -1,0 +1,281 @@
+[
+  {
+    "name": "Male_Adult_01",
+    "scene": "res://assets/Male_Adult_01.glb",
+    "license": "MIT - Microsoft Rocketbox",
+    "source": "https://github.com/ch-bas/rocketbox-threejs/releases/download/v0.3.0/rocketbox-threejs-high.zip#Male_Adult_01.high.glb",
+    "source_sha256": "a3deef3473004fa7f2d2e34d5849b3d94b33171c384afc8ac2b622e02fbdafe7",
+    "sha256": "bf90f45e93c5b66fa734415a104614e10d1e12117b0ec1e5dc19f01fedf3b0a2",
+    "clips": [
+      {
+        "name": "idle",
+        "tracks": 56
+      },
+      {
+        "name": "idle_breathe",
+        "tracks": 53
+      },
+      {
+        "name": "idle_look_around",
+        "tracks": 58
+      },
+      {
+        "name": "yawn",
+        "tracks": 58
+      },
+      {
+        "name": "walk",
+        "tracks": 53
+      },
+      {
+        "name": "stroll",
+        "tracks": 55
+      },
+      {
+        "name": "walk_start",
+        "tracks": 55
+      },
+      {
+        "name": "walk_stop",
+        "tracks": 55
+      },
+      {
+        "name": "turn_left_90",
+        "tracks": 55
+      },
+      {
+        "name": "turn_right_90",
+        "tracks": 56
+      },
+      {
+        "name": "sit_down_chair",
+        "tracks": 56
+      },
+      {
+        "name": "sit_chair_idle",
+        "tracks": 57
+      },
+      {
+        "name": "stand_up_chair",
+        "tracks": 55
+      },
+      {
+        "name": "sit_down_table",
+        "tracks": 57
+      },
+      {
+        "name": "sit_table_idle",
+        "tracks": 57
+      },
+      {
+        "name": "stand_up_table",
+        "tracks": 56
+      },
+      {
+        "name": "talk",
+        "tracks": 59
+      },
+      {
+        "name": "listen",
+        "tracks": 58
+      },
+      {
+        "name": "wave",
+        "tracks": 57
+      },
+      {
+        "name": "phone_talk",
+        "tracks": 59
+      },
+      {
+        "name": "phone_text",
+        "tracks": 57
+      },
+      {
+        "name": "drink",
+        "tracks": 58
+      },
+      {
+        "name": "newspaper",
+        "tracks": 57
+      },
+      {
+        "name": "knock_door",
+        "tracks": 57
+      },
+      {
+        "name": "work_table",
+        "tracks": 57
+      },
+      {
+        "name": "crouch_idle",
+        "source": "Quaternius Crouch_Idle_Loop",
+        "tracks": 23,
+        "duration": 2.933333396911621
+      },
+      {
+        "name": "crouch_walk",
+        "source": "Quaternius Crouch_Fwd_Loop",
+        "tracks": 23,
+        "duration": 2
+      },
+      {
+        "name": "jump_start",
+        "source": "Quaternius Jump_Start",
+        "tracks": 23,
+        "duration": 1.3333333730697632
+      },
+      {
+        "name": "jump_air",
+        "source": "Quaternius Jump_Loop",
+        "tracks": 23,
+        "duration": 2.5
+      },
+      {
+        "name": "jump_land",
+        "source": "Quaternius Jump_Land",
+        "tracks": 23,
+        "duration": 1.2666666507720947
+      },
+      {
+        "name": "mantle",
+        "source": "Quaternius ClimbUp_1m_RM",
+        "tracks": 23,
+        "duration": 0.6666666865348816
+      },
+      {
+        "name": "roll",
+        "source": "Quaternius Roll",
+        "tracks": 23,
+        "duration": 1.4666666984558105
+      },
+      {
+        "name": "punch",
+        "source": "CMU / Bruce Hahne CMU_Jab",
+        "tracks": 23,
+        "duration": 0.5666643977165222
+      },
+      {
+        "name": "punch_cross",
+        "source": "CMU / Bruce Hahne CMU_Cross",
+        "tracks": 23,
+        "duration": 0.5333312153816223
+      },
+      {
+        "name": "pickup",
+        "source": "Quaternius PickUp_Table",
+        "tracks": 23,
+        "duration": 0.8333333134651184
+      },
+      {
+        "name": "carry",
+        "source": "Quaternius Walk_Carry_Loop",
+        "tracks": 23,
+        "duration": 2
+      },
+      {
+        "name": "hook",
+        "source": "CMU / Bruce Hahne CMU_Hook",
+        "tracks": 23,
+        "duration": 0.6999971866607666
+      },
+      {
+        "name": "hit_chest",
+        "source": "Quaternius Hit_Chest",
+        "tracks": 23,
+        "duration": 0.3333333432674408
+      },
+      {
+        "name": "hit_head",
+        "source": "Quaternius Hit_Head",
+        "tracks": 23,
+        "duration": 0.4333333373069763
+      },
+      {
+        "name": "hit_heavy",
+        "source": "Quaternius Hit_Knockback",
+        "tracks": 23,
+        "duration": 0.8333333134651184
+      },
+      {
+        "name": "throw_overhand",
+        "source": "Quaternius OverhandThrow",
+        "tracks": 23,
+        "duration": 1.3333333730697632
+      },
+      {
+        "name": "front_kick",
+        "source": "CMU / Bruce Hahne CMU_Front_Kick",
+        "tracks": 23,
+        "duration": 1.666659951210022
+      },
+      {
+        "name": "roundhouse",
+        "source": "CMU / Bruce Hahne CMU_Roundhouse",
+        "tracks": 23,
+        "duration": 1.2333283424377441
+      },
+      {
+        "name": "pickup_ground",
+        "source": "CMU / Bruce Hahne CMU_Ground_Pickup",
+        "tracks": 23,
+        "duration": 2.7333223819732666
+      },
+      {
+        "name": "vault",
+        "source": "hhtools Parkour Mocap Apache-2.0",
+        "tracks": 23,
+        "duration": 2.3499999999999996
+      },
+      {
+        "name": "pistol_idle",
+        "source": "Quaternius Pistol_Idle_Loop",
+        "tracks": 23,
+        "duration": 1.6666666269302368
+      },
+      {
+        "name": "pistol_aim",
+        "source": "Quaternius Pistol_Aim_Neutral",
+        "tracks": 23,
+        "duration": 0.1666666716337204
+      },
+      {
+        "name": "pistol_fire",
+        "source": "Quaternius Pistol_Shoot",
+        "tracks": 23,
+        "duration": 0.6333333253860474
+      },
+      {
+        "name": "pistol_reload",
+        "source": "Quaternius Pistol_Reload",
+        "tracks": 23,
+        "duration": 1.6666666269302368
+      },
+      {
+        "name": "carry_idle",
+        "source": "Authored Rocketbox idle + Quaternius carry arm pose",
+        "tracks": 56
+      },
+      {
+        "name": "run",
+        "tracks": 81,
+        "source": "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/0943055db6ec570bcef9f2c8b41c9e5467c808f9/Assets/Animations/all_animations_max_motextr_xy/m_run_neutral_01.max.fbx"
+      },
+      {
+        "name": "sprint",
+        "tracks": 81,
+        "source": "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/0943055db6ec570bcef9f2c8b41c9e5467c808f9/Assets/Animations/all_animations_max_motextr_xy/m_run_fast_01.max.fbx"
+      },
+      {
+        "name": "armed_walk",
+        "source": "Rocketbox walk + Quaternius Pistol Aim",
+        "tracks": 23
+      },
+      {
+        "name": "combat_guard",
+        "tracks": 53,
+        "source": "Captured boxing guard with native hand pose correction"
+      }
+    ]
+  }
+]
