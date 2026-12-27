@@ -71,7 +71,7 @@ export async function addTraversal(targetDoc,io,get){
   punch_cross:['CMU_Cross'],
   pickup:['PickUp_Table'],
   carry:['Walk_Carry_Loop'],
-  hook:['CMU_Hook'],
+  hook:['Melee_Hook'],
   hit_chest:['Hit_Chest'],
   hit_head:['Hit_Head'],
   hit_heavy:['Hit_Knockback'],
@@ -119,7 +119,7 @@ export async function addTraversal(targetDoc,io,get){
   const shoulderAxis=(m)=>{const a=m.get('lupperarm').getWorldTranslation(),b=m.get('rupperarm').getWorldTranslation();const d=vec3.subtract(V(),a,b);d[1]=0;return vec3.normalize(d,d);};
   const align=quat.rotationTo(Q(),shoulderAxis(smap),shoulderAxis(targetMap));
   const alignInv=inv(align);
-  const frames=Math.max(2,Math.ceil(duration*30)+1),times=new Float32Array(frames);
+  const frames=Math.max(2,Math.ceil(duration*60)+1),times=new Float32Array(frames);
   const rotations=new Map(pairs.map(([r,n])=>[n,new Float32Array(frames*4)]));
   const hipsT=targetMap.get('hips'),hipsS=smap.get('hips'),pos=new Float32Array(frames*3);
   const srcRestHip=hipsS.getWorldTranslation(),tgtRestHip=hipsT.getWorldTranslation();
@@ -127,6 +127,9 @@ export async function addTraversal(targetDoc,io,get){
   const invHipParent=inv(getParent(hipsT)?.getWorldRotation()??Q());
   const hipsLocal=hipsT.getTranslation();
   let firstHip=null;
+  const attack=['punch','punch_cross','hook','front_kick','roundhouse'].includes(name);
+  const kicking=['front_kick','roundhouse'].includes(name);
+  let initialSupport=null,initialSourceSupport=null,supportSide=null;
   for(let frame=0;frame<frames;frame++){
    const localTime=duration*frame/(frames-1);const t=startTime+localTime;times[frame]=localTime;
    const sg=new Map(),sp=new Map();
@@ -187,6 +190,14 @@ export async function addTraversal(targetDoc,io,get){
      desired.set(hand,quat.normalize(Q(),mul(quat.rotationTo(Q(),pred,goal),neutral)));
     }
    }
+   if(attack)for(const side of ['l','r']){
+    const n=targetMap.get(side+'foot'),toe=targetMap.get(side+'toe'),sn=smap.get(side+'foot'),st=smap.get(side+'toe');
+    if(!n||!toe||!sn||!st||!desired.has(n))continue;
+    const local=vec3.transformQuat(V(),vec3.subtract(V(),toe.getWorldTranslation(),n.getWorldTranslation()),inv(restT.get(n)));
+    const predicted=vec3.normalize(V(),vec3.transformQuat(V(),local,desired.get(n)));
+    const goal=vec3.normalize(V(),vec3.transformQuat(V(),vec3.subtract(V(),sourcePos(st),sourcePos(sn)),align));
+    if(vec3.length(predicted)>0.9&&vec3.length(goal)>0.9)desired.set(n,quat.normalize(Q(),mul(quat.rotationTo(Q(),predicted,goal),desired.get(n))));
+   }
    function targetWorld(n){if(!n)return Q();if(desired.has(n))return desired.get(n);return mul(targetWorld(getParent(n)),n.getRotation());}
    for(const [r,n] of pairs){
     let local=quat.normalize(Q(),mul(inv(targetWorld(getParent(n))),desired.get(n)));
@@ -196,11 +207,12 @@ export async function addTraversal(targetDoc,io,get){
    }
    const h=sourcePos(hipsS);if(!firstHip)firstHip=vec3.clone(h);
    const base=name.startsWith('crouch')?srcRestHip:firstHip;
+   let horizontal=V();
    let y=(h[1]-base[1])*scale;
    // World movement is collision driven. Keep only modest animated hip bob.
    if(name==='mantle'||name==='vault')y=0;
    y=Math.max(-0.55,Math.min(0.16,y));
-   if(['roll','front_kick','roundhouse','pickup_ground'].includes(name)){
+   if(attack||['roll','pickup_ground'].includes(name)){
     const positions=new Map();
     function posedPosition(n){
      if(!n)return V();
@@ -217,8 +229,27 @@ export async function addTraversal(targetDoc,io,get){
      if(node)lowest=Math.min(lowest,posedPosition(node)[1]-radius);
     }
     if(Number.isFinite(lowest))y=Math.max(-0.95,Math.min(0.25,0.035-lowest));
+    if(attack){
+     const hipTravel=vec3.scale(V(),vec3.transformQuat(V(),vec3.subtract(V(),h,firstHip),align),scale);hipTravel[1]=0;
+     const sides=['l','r'];
+     if(kicking&&supportSide===null&&frame>0){
+      const l=sourcePos(smap.get('lfoot')),r=sourcePos(smap.get('rfoot'));
+      if(Math.abs(l[1]-r[1])>0.10)supportSide=l[1]<r[1]?'l':'r';
+     }
+     const targetFeet=sides.map(side=>posedPosition(targetMap.get(side+'foot')));
+     const srcFeet=sides.map(side=>sourcePos(smap.get(side+'foot')));
+     if(!initialSupport){initialSupport=targetFeet.map(v=>vec3.clone(v));initialSourceSupport=srcFeet.map(v=>vec3.clone(v));}
+     const chosen=supportSide===null?[0,1]:[supportSide==='l'?0:1],correction=V();
+     for(const i of chosen){
+      const displacement=vec3.scale(V(),vec3.transformQuat(V(),vec3.subtract(V(),srcFeet[i],initialSourceSupport[i]),align),scale);
+      vec3.add(correction,correction,vec3.subtract(V(),vec3.add(V(),initialSupport[i],displacement),targetFeet[i]));
+     }
+     vec3.scale(correction,correction,1/chosen.length);correction[1]=0;
+     horizontal=vec3.lerp(V(),hipTravel,correction,kicking?0.70:0.45);
+     const len=vec3.length(horizontal);if(len>0.18)vec3.scale(horizontal,horizontal,0.18/len);
+    }
    }
-   const localDelta=vec3.transformQuat(V(),[0,y,0],invHipParent);
+   const localDelta=vec3.transformQuat(V(),[horizontal[0],y,horizontal[2]],invHipParent);
    pos.set(vec3.add(V(),hipsLocal,localDelta),frame*3);
   }
   const animation=targetDoc.createAnimation(name);
