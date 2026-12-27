@@ -4,11 +4,11 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 const pin='09a07f54f3bbb58797325f009282d0b2048a2871';
 const root='https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/'+pin+'/';
 const jobs=[
- ['CMU_Jab','data/143/143_23.bvh',36,104],
- ['CMU_Cross','data/143/143_23.bvh',116,180],
- ['CMU_Hook','data/143/143_23.bvh',188,272],
- ['CMU_Front_Kick','data/144/144_05.bvh',504,680],
- ['CMU_Roundhouse','data/135/135_07.bvh',55,205],
+ ['CMU_Jab','data/014/14_01.bvh',258,334],
+ ['CMU_Cross','data/013/13_17.bvh',2604,2676],
+ ['CMU_Hook','data/014/14_03.bvh',1704,1752],
+ ['CMU_Front_Kick','data/135/135_04.bvh',744,876],
+ ['CMU_Roundhouse','data/135/135_11.bvh',816,972],
  ['CMU_Ground_Pickup','data/026/26_09.bvh',110,440]
 ];
 async function cached(get,url,file){
@@ -105,11 +105,11 @@ export async function loadMocap(io,get){
  const docs=[];
  for(const [name,file,first,last] of jobs){
   let bytes;
-  try{bytes=await cached(get,root+file,'cache/mocap/'+name+'.bvh');}
-  catch(e){bytes=await cached(get,'https://cdn.jsdelivr.net/gh/una-dinosauria/cmu-mocap@'+pin+'/'+file,'cache/mocap/'+name+'.bvh');}
+  try{bytes=await cached(get,root+file,'cache/mocap/'+file.split('/').pop());}
+  catch(e){bytes=await cached(get,'https://cdn.jsdelivr.net/gh/una-dinosauria/cmu-mocap@'+pin+'/'+file,'cache/mocap/'+file.split('/').pop());}
   docs.push(toDocument(bytes.toString('utf8'),name,first,last));
  }
- await writeFile('game/assets/CMU-CREDITS.txt','Original Carnegie Mellon University Graphics Lab Motion Capture Database (https://mocap.cs.cmu.edu/), BVH conversion by Bruce Hahne, repository https://github.com/una-dinosauria/cmu-mocap at '+pin+'. Trials 143_23 (boxing), 144_05, 135_07 and 26_09. The data is licensed for use in commercial products, not for separate resale. Original READMEFIRST follows.\n\n'+(await get(root+'READMEFIRST.txt')).toString('utf8'));
+ await writeFile('game/assets/CMU-CREDITS.txt','Original Carnegie Mellon University Graphics Lab Motion Capture Database (https://mocap.cs.cmu.edu/), BVH conversion by Bruce Hahne, repository https://github.com/una-dinosauria/cmu-mocap at '+pin+'. Trials 14_01, 13_17, 14_03 (boxing), 135_04 (front kick), 135_11 (side kick), and 26_09 (pickup). The data is licensed for use in commercial products, not for separate resale. Original READMEFIRST follows.\n\n'+(await get(root+'READMEFIRST.txt')).toString('utf8'));
  // A genuine hand-supported vault, independent of the ordinary jump and mantle.
  const id='box-vault-mid-021',source='https://huggingface.co/datasets/rxr1/parkour-mocap-glb';
  try{
