@@ -86,6 +86,30 @@ for(const name of names){
  if(clips.length<20||root.listSkins().length===0)throw Error('Incomplete character '+name);
  const extra=await addTraversal(doc,io,get);
  clips.push(...extra,...await addNative(doc,io,get,gender));
+ // Authored pistol upper body on original walking locomotion. Retain source
+ // leg keys and source aim keys; no generated walk cycle.
+ const walk=root.listAnimations().find(a=>a.getName()==='walk');
+ const aim=root.listAnimations().find(a=>a.getName()==='pistol_aim');
+ if(walk&&aim){
+  const a=doc.createAnimation('armed_walk');
+  const upper=n=>/Spine|Clavicle|UpperArm|Forearm|Hand|Finger|Neck|Head/i.test(n?.getName()??'');
+  for(const ch of walk.listChannels()){
+   if(upper(ch.getTargetNode()))continue;
+   const old=ch.getSampler();
+   const smp=doc.createAnimationSampler().setInput(old.getInput()).setOutput(old.getOutput()).setInterpolation(old.getInterpolation());
+   a.addSampler(smp).addChannel(doc.createAnimationChannel().setTargetNode(ch.getTargetNode()).setTargetPath(ch.getTargetPath()).setSampler(smp));
+  }
+  const duration=Math.max(...walk.listSamplers().map(s=>s.getInput().getMax([])[0]));
+  const time=doc.createAccessor('armed_walk_time').setType('SCALAR').setArray(new Float32Array([0,duration])).setBuffer(buffer);
+  for(const ch of aim.listChannels()){
+   if(!upper(ch.getTargetNode()))continue;
+   const src=ch.getSampler().getOutput(),v=src.getElement(Math.floor(src.getCount()/2),[]);
+   const val=doc.createAccessor().setType(src.getType()).setArray(new Float32Array([...v,...v])).setBuffer(buffer);
+   const smp=doc.createAnimationSampler().setInput(time).setOutput(val).setInterpolation('LINEAR');
+   a.addSampler(smp).addChannel(doc.createAnimationChannel().setTargetNode(ch.getTargetNode()).setTargetPath(ch.getTargetPath()).setSampler(smp));
+  }
+  clips.push({name:'armed_walk',source:'Rocketbox walk + Quaternius Pistol Aim',tracks:a.listChannels().length});
+ }
  const output=path.join(assets,name+'.glb');
  await doc.transform(dequantize());
  await io.write(output,doc);

@@ -59,7 +59,19 @@ for name,aliases in [("diff",["diff","albedo","basecolor","base_color"]),("nor_g
 sky_info=api("factory_yard")
 sky_entry=choose(sky_info,["factory_yard"],[".hdr",".exr"])
 sky=save(P/"sky","factory_yard"+pathlib.Path(sky_entry["url"]).suffix,sky_entry)
-manifest={"props":props,"floor":floor,"sky":sky}
+# Download the original artist-made pistol model and dependencies.
+def weapon(asset):
+ variants=api(asset)["gltf"]
+ res="2k" if "2k" in variants else "1k"
+ entry=variants[res].get("gltf") or variants[res].get("glb")
+ folder=P/asset
+ name=urllib.parse.unquote(entry["url"].split("/")[-1])
+ rec=[save(folder,name,entry)]
+ for dep,e in entry.get("include",{}).items(): rec.append(save(folder,dep,e))
+ print("WEAPON_MODEL_READY",asset,res,sum(x["bytes"] for x in rec),flush=True)
+ return {"scene":rec[0]["path"],"source":"https://polyhaven.com/a/"+asset,"resolution":res,"files":rec}
+weapons={"service_pistol":weapon("service_pistol")}
+manifest={"props":props,"floor":floor,"sky":sky,"weapons":weapons}
 (P/"manifest.json").write_text(json.dumps(manifest,indent=2))
-(P/"CREDITS.txt").write_text("Original CC0 assets from Poly Haven: https://polyhaven.com\nFactory Yard HDRI; Concrete Floor 02; "+", ".join(ids)+"\n")
+(P/"CREDITS.txt").write_text("Original CC0 assets from Poly Haven: https://polyhaven.com\nFactory Yard HDRI; Concrete Floor 02; Service Pistol by Mateusz Sadek; "+", ".join(ids)+"\n")
 print("ENVIRONMENT_READY",len(props),flush=True)

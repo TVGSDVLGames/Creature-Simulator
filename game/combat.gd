@@ -16,7 +16,8 @@ var combo_index:=0
 var clip:=""
 var timer:=0.0
 var duration:=0.0
-var buffered:=false
+var buffered:=""
+var kick_index:=0
 var did_hit:=false
 var reaction_timer:=0.0
 var previous_hands: Array[Vector3]=[]
@@ -54,13 +55,17 @@ func busy() -> bool:
 	return timer>0.0
 
 func start(requested: String,direction: Vector3) -> bool:
-	if busy():
-		if timer<duration*0.75 and requested.is_empty():buffered=true
-		return buffered
 	var choice:=requested
-	if choice.is_empty():
+	if choice.is_empty() or choice=="PUNCH":
 		choice=ATTACKS[combo_index]
 		combo_index=(combo_index+1)%ATTACKS.size()
+	elif choice=="KICK":
+		choice=["front_kick","roundhouse"][kick_index]
+		kick_index=(kick_index+1)%2
+	if busy():
+		# Preserve the exact attack request, including kicks.
+		buffered=choice
+		return true
 	if not DAMAGE.has(choice):return false
 	var to:=dummy.global_position-player.global_position
 	to.y=0
@@ -70,7 +75,7 @@ func start(requested: String,direction: Vector3) -> bool:
 	clip=choice
 	duration=rig.player.get_animation(clip).length
 	timer=duration
-	buffered=false
+	buffered=""
 	did_hit=false
 	previous_hands=hands()
 	info="ATTACK: "+clip.to_upper()
@@ -80,7 +85,10 @@ func start(requested: String,direction: Vector3) -> bool:
 func hands() -> Array[Vector3]:
 	var result: Array[Vector3]=[]
 	var sk: Skeleton3D=rig.skeleton
-	for side in ["L","R"]:
+	var sides: Array[String]=["L","R"]
+	if clip=="punch" or clip=="hook":sides=["L"]
+	elif clip=="punch_cross":sides=["R"]
+	for side in sides:
 		var index:=sk.find_bone("Bip01 "+side+(" Toe0" if clip in ["front_kick","roundhouse"] else " Hand"))
 		if index>=0:result.append(sk.global_transform*sk.get_bone_global_pose(index).origin)
 	return result
@@ -130,11 +138,21 @@ func tick(delta: float) -> void:
 			miss_count+=1
 			info="MISS • "+clip.to_upper()
 			print("STRIKE_MISS ",clip)
-		if buffered:
-			buffered=false
-			start("",visual.global_basis.z)
+		if not buffered.is_empty():
+			var next:=buffered
+			buffered=""
+			start(next,visual.global_basis.z)
 		else:
 			rig.play_clip("idle",1.0,true)
+
+func projectile_hit() -> void:
+	if health<=0:return
+	health=maxi(0,health-25)
+	hit_count+=1
+	dummy_anim.play("hit_chest",0.07)
+	reaction_timer=dummy_anim.get_animation("hit_chest").length
+	info="TARGET HIT"
+	refresh()
 
 func refresh() -> void:
 	dummy_label.text="SPARRING TARGET  "+str(health)+"/100"
@@ -148,9 +166,10 @@ func reset() -> void:
 	hit_count=0
 	miss_count=0
 	timer=0
-	buffered=false
+	buffered=""
 	did_hit=false
 	combo_index=0
+	kick_index=0
 	info="ATTACK: Jab / cross / hook"
 	reaction_timer=0
 	dummy_anim.play("idle")
