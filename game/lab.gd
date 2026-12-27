@@ -1393,15 +1393,19 @@ func render_pose_sheet() -> void:
 	set_physics_process(false)
 	combat.dummy.hide()
 	weapon.model.hide()
+	weapon.pickup_label.hide()
+	input_root.hide()
 	player.position=Vector3(0,0,-2)
 	visual.rotation.y=0
-	camera.position=Vector3(2.65,1.45,1.55)+player.position
+	camera.position=Vector3(2.45,1.35,1.45)+player.position
+	camera.fov=48
 	camera.look_at(player.position+Vector3.UP*0.95)
 	for clip in ["sprint","punch","punch_cross","hook","front_kick","roundhouse","pistol_idle","pistol_aim","pistol_fire","pistol_reload","armed_walk"]:
 		if not anim.has_animation(clip):continue
-		for i in range(5):
+		var frames:=12 if clip in ["punch","punch_cross","hook","front_kick","roundhouse"] else 5
+		for i in range(frames):
 			anim.play(clip,0)
-			anim.seek(anim.get_animation(clip).length*(0.1+0.2*i),true)
+			anim.seek(anim.get_animation(clip).length*(float(i)+0.5)/float(frames),true)
 			anim.pause()
 			rig.skeleton.force_update_all_bone_transforms()
 			if clip.begins_with("pistol_") or clip=="armed_walk":
