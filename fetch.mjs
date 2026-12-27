@@ -1,3 +1,4 @@
+import { refinePoses } from './pose_refine.mjs';
 import { addNative } from './native.mjs';
 import { addTraversal } from './traversal.mjs';
 import { NodeIO } from '@gltf-transform/core';
@@ -110,6 +111,7 @@ for(const name of names){
   }
   clips.push({name:'armed_walk',source:'Rocketbox walk + Quaternius Pistol Aim',tracks:a.listChannels().length});
  }
+ clips.push(refinePoses(doc));
  const output=path.join(assets,name+'.glb');
  await doc.transform(dequantize());
  await io.write(output,doc);

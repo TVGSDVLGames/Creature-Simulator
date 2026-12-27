@@ -20,6 +20,7 @@ var buffered:=""
 var kick_index:=0
 var did_hit:=false
 var reaction_timer:=0.0
+var guard_time:=0.0
 var previous_hands: Array[Vector3]=[]
 var info:="ATTACK: Jab / cross / hook"
 
@@ -110,6 +111,7 @@ func contact(old: Vector3,now: Vector3) -> bool:
 	return false
 
 func tick(delta: float) -> void:
+	guard_time=maxf(0,guard_time-delta)
 	if reaction_timer>0:
 		reaction_timer=maxf(0,reaction_timer-delta)
 		if reaction_timer<=0:
@@ -143,7 +145,8 @@ func tick(delta: float) -> void:
 			buffered=""
 			start(next,visual.global_basis.z)
 		else:
-			rig.play_clip("idle",1.0,true)
+			guard_time=1.35
+			rig.play_clip("combat_guard",1.0,true)
 
 func projectile_hit() -> void:
 	if health<=0:return
@@ -172,5 +175,6 @@ func reset() -> void:
 	kick_index=0
 	info="ATTACK: Jab / cross / hook"
 	reaction_timer=0
+	guard_time=0
 	dummy_anim.play("idle")
 	refresh()

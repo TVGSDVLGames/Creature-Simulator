@@ -42,7 +42,7 @@ func bind(model: Node, overrides: Dictionary = {}) -> bool:
 		if player.has_animation(clip):
 			mapping[key]=clip
 	for clip in player.get_animation_list():
-		player.get_animation(clip).loop_mode=Animation.LOOP_LINEAR if clip in [&"idle",&"walk",&"stroll",&"idle_breathe",&"run",&"sprint",&"crouch_idle",&"crouch_walk",&"jump_air",&"carry",&"carry_idle",&"pistol_idle",&"pistol_aim",&"armed_walk"] else Animation.LOOP_NONE
+		player.get_animation(clip).loop_mode=Animation.LOOP_LINEAR if clip in [&"idle",&"walk",&"stroll",&"idle_breathe",&"run",&"sprint",&"crouch_idle",&"crouch_walk",&"jump_air",&"carry",&"carry_idle",&"pistol_idle",&"pistol_aim",&"armed_walk",&"combat_guard"] else Animation.LOOP_NONE
 	return player.has_animation("idle") and player.has_animation("walk") and player.has_animation("stroll")
 
 func available_actions() -> Array[String]:

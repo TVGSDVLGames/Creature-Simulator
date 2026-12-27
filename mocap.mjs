@@ -66,7 +66,7 @@ function toDocument(text,name,first,last){
  const align=quat.setAxisAngle(quat.create(),[0,1,0],-yaw);
  for(const n of nodes){
   const rest=sample(n,rows[0]);
-  const out=doc.createNode(renames[n.name]??n.name).setRotation(rest.q).setTranslation(n.parent?vec3.scale(vec3.create(),n.offset,scale):[0,0.93,0]);
+  const out=doc.createNode(renames[n.name]??n.name).setRotation(n.parent?rest.q:quat.multiply(quat.create(),align,rest.q)).setTranslation(n.parent?vec3.scale(vec3.create(),n.offset,scale):[0,0.93,0]);
   map.set(n,out);
   if(n.parent)map.get(n.parent).addChild(out);else scene.addChild(out);
  }

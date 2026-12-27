@@ -433,7 +433,7 @@ func setup_ui() -> void:
 	reset.pressed.connect(command.bind("RESET"))
 	hud_buttons["RESET"]=reset
 	weapon_label=Label.new()
-	weapon_label.position=Vector2(24,136)
+	weapon_label.position=Vector2(24,181)
 	weapon_label.add_theme_font_size_override("font_size",18)
 	weapon_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	input_root.add_child(weapon_label)
@@ -1074,7 +1074,7 @@ func _physics_process(delta: float) -> void:
 			elif actual>0.08:
 				var clip:="stroll" if actual<0.8 else "walk"
 				play_clip(clip,clampf(actual/(0.69 if clip=="stroll" else 1.01),0.45,1.8))
-			else: play_clip("idle",1.0)
+			else: play_clip("combat_guard" if combat.guard_time>0 else "idle",1.0)
 	player.position.x=clampf(player.position.x,-MAX_YARD,MAX_YARD)
 	player.position.z=clampf(player.position.z,-MAX_YARD,MAX_YARD)
 	if player.position.y < -4:
@@ -1390,14 +1390,15 @@ func render_pose_sheet() -> void:
 	weapon.model.hide()
 	player.position=Vector3(0,0,-2)
 	visual.rotation.y=0
-	camera.position=Vector3(2.8,1.5,0.5)+player.position
+	camera.position=Vector3(2.65,1.45,1.55)+player.position
 	camera.look_at(player.position+Vector3.UP*0.95)
 	for clip in ["sprint","punch","punch_cross","hook","front_kick","roundhouse","pistol_idle","pistol_aim","pistol_fire","pistol_reload","armed_walk"]:
 		if not anim.has_animation(clip):continue
-		for i in range(3):
+		for i in range(5):
 			anim.play(clip,0)
-			anim.seek(anim.get_animation(clip).length*(0.15+0.3*i),true)
+			anim.seek(anim.get_animation(clip).length*(0.1+0.2*i),true)
 			anim.pause()
+			rig.skeleton.force_update_all_bone_transforms()
 			if clip.begins_with("pistol_") or clip=="armed_walk":
 				weapon.owned=true
 				weapon.equipped=true
@@ -1408,5 +1409,19 @@ func render_pose_sheet() -> void:
 			await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("user://pose_"+clip+"_"+str(i)+".png")
+	anim.play("pistol_aim",0)
+	anim.seek(anim.get_animation("pistol_aim").length*0.5,true)
+	anim.pause()
+	rig.skeleton.force_update_all_bone_transforms()
+	weapon.equipped=true
+	weapon.update_pose(camera)
+	for i in range(2):
+		var point: Vector3=weapon.model.global_position
+		camera.position=point+Vector3(0.65 if i==0 else -0.65,0.21,0.35)
+		camera.look_at(point+Vector3(0,0,0.04))
+		camera.fov=43
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("user://grip_"+str(i)+".png")
 	print("POSE_SHEET_OK")
 	get_tree().quit()

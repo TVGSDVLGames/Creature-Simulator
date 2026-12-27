@@ -1,7 +1,7 @@
 name: Publish playable industrial yard
 on:
   push:
-    branches: [winterwood-combat-weapons]
+    branches: [winterwood-pose-fix]
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,13 +21,14 @@ jobs:
         with:
           path: |
             cache
-          key: weapons-source-v1-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py','mocap.mjs') }}
+          key: pose-source-v1-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py','mocap.mjs') }}
           restore-keys: |
+            weapons-source-v1-
             combat-source-v3-
             combat-source-v2-
       - name: Fetch authentic 2K rigged human assets
         run: |
-          for file in fetch.mjs traversal.mjs mocap.mjs native.mjs; do node --check "$file"; done
+          for file in fetch.mjs traversal.mjs mocap.mjs native.mjs pose_refine.mjs; do node --check "$file"; done
           npm install --no-audit --no-fund
           python3 -m pip install bpy==4.5.3 pillow
           node fetch.mjs Male_Adult_01
@@ -65,15 +66,19 @@ jobs:
           src=pathlib.Path.home()/".local/share/godot/app_userdata/Winterwood Action Sandbox"
           for clip in ["sprint","punch","punch_cross","hook","front_kick","roundhouse","pistol_idle","pistol_aim","pistol_fire","pistol_reload","armed_walk"]:
               if not (src/f"pose_{clip}_0.png").exists(): continue
-              sheet=Image.new("RGB",(960,320))
-              for i in range(3):
+              sheet=Image.new("RGB",(1500,420))
+              for i in range(5):
                   im=Image.open(src/f"pose_{clip}_{i}.png").convert("RGB")
                   w,h=im.size
-                  im=im.crop((int(w*.32),int(h*.14),int(w*.68),int(h*.91)))
-                  im.thumbnail((320,294))
-                  sheet.paste(im,(i*320+(320-im.width)//2,24))
+                  im=im.crop((int(w*.28),int(h*.10),int(w*.72),int(h*.94)))
+                  im.thumbnail((300,394))
+                  sheet.paste(im,(i*300+(300-im.width)//2,24))
               ImageDraw.Draw(sheet).text((12,5),clip,fill="white")
               sheet.save("web/poses/"+clip+".jpg",quality=90)
+          for i in range(2):
+              im=Image.open(src/f"grip_{i}.png").convert("RGB")
+              w,h=im.size
+              im.crop((int(w*.25),int(h*.15),int(w*.75),int(h*.85))).save(f"web/poses/grip_{i}.jpg",quality=95)
           PY
       - name: Export real Godot web build
         run: |
@@ -95,8 +100,8 @@ jobs:
           git config user.name "Winterwood Build"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f web
-          git commit -m "Publish Godot direct combat and weapons [skip ci]"
-          git push origin HEAD:winterwood-combat-weapons
+          git commit -m "Publish Godot pose correction [skip ci]"
+          git push origin HEAD:winterwood-pose-fix
           HASH=$(git rev-parse HEAD)
           echo "PLAY_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/index.html"
           echo "SCREENSHOT_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/preview.png"

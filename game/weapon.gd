@@ -22,6 +22,8 @@ var flash_time:=0.0
 var grip:=Vector3.ZERO
 var base_basis:=Basis.IDENTITY
 var mesh_count:=0
+var hand_local_mount:=Transform3D.IDENTITY
+var hand_calibrated:=false
 
 func configure(p: CharacterBody3D,v: Node3D,r: Node,c: Node,entry: Dictionary) -> bool:
 	player=p
@@ -39,7 +41,7 @@ func configure(p: CharacterBody3D,v: Node3D,r: Node,c: Node,entry: Dictionary) -
 	get_parent().add_child(model)
 	imported=pack.instantiate() as Node3D
 	model.add_child(imported)
-	# Preserve original model/materials, hide only disconnected display accessories.
+	# Select one complete original display variant; never scale the entire collection.
 	var meshes: Array[MeshInstance3D]=[]
 	for node in imported.find_children("*","MeshInstance3D",true,false):
 		var m:=node as MeshInstance3D
@@ -48,33 +50,90 @@ func configure(p: CharacterBody3D,v: Node3D,r: Node,c: Node,entry: Dictionary) -
 	var main: MeshInstance3D=meshes[0]
 	var largest:=0.0
 	for m in meshes:
-		var b: AABB=m.global_transform*m.get_aabb()
-		var measure:=b.size.length()
+		var box: AABB=m.global_transform*m.get_aabb()
+		print("PISTOL_SOURCE_PART ",m.name," center=",box.get_center()," size=",box.size)
+		var label:=str(m.name).to_lower()
+		if label.contains("bullet") or label.contains("cartridge") or label.contains("magazine") or label.contains("mag_"):continue
+		var sorted_sizes: Array[float]=[box.size.x,box.size.y,box.size.z]
+		sorted_sizes.sort()
+		var measure:=sorted_sizes[1]*sorted_sizes[2]
 		if measure>largest:
 			largest=measure
 			main=m
 	var anchor: AABB=main.global_transform*main.get_aabb()
 	var bounds:=anchor
+	var chosen: Array[MeshInstance3D]=[main]
 	for m in meshes:
-		var b: AABB=m.global_transform*m.get_aabb()
-		var lname:=str(m.name).to_lower()
-		if m!=main and (b.get_center().distance_to(anchor.get_center())>largest*0.85 or lname.contains("bullet") or lname.contains("cartridge")):
+		if m==main:continue
+		var box: AABB=m.global_transform*m.get_aabb()
+		var label:=str(m.name).to_lower()
+		var near:=anchor.grow(anchor.size.length()*0.10).intersects(box)
+		if not near or label.contains("bullet") or label.contains("cartridge") or label.contains("ammo"):
 			m.hide()
 			continue
-		bounds=bounds.merge(b)
-		mesh_count+=1
-	# Convert the supplied asset's longest horizontal axis to our game forward.
-	var xlong:=bounds.size.x>bounds.size.z
-	var yaw:=PI/2.0 if xlong else 0.0
-	var length:=maxf(bounds.size.x,bounds.size.z)
-	if length<0.00001:return false
-	var scale_factor:=0.24/length
-	base_basis=Basis(Vector3.UP,yaw).scaled(Vector3.ONE*scale_factor)
+		if box.size.length()>anchor.size.length()*0.82 and box.get_center().distance_to(anchor.get_center())>anchor.size.length()*0.23:
+			m.hide()
+			continue
+		chosen.append(m)
+		bounds=bounds.merge(box)
+	var points: Array[Vector3]=[]
+	for m in chosen:
+		for surface in m.mesh.get_surface_count():
+			var arrays:=m.mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+			var stride:=maxi(1,int(vertices.size()/2400))
+			for i in range(0,vertices.size(),stride):
+				points.append(m.global_transform*vertices[i])
+	if points.size()<20:return false
+	mesh_count=chosen.size()
+	# Infer upright orientation from selected geometry, including side-laid assets.
+	var axes: Array[int]=[0,1,2]
+	axes.sort_custom(func(i: int,j: int):return bounds.size[i]>bounds.size[j])
+	var forward:=Vector3.ZERO
+	forward[axes[0]]=1
+	var up:=Vector3.ZERO
+	up[axes[1]]=1
+	var center:=bounds.get_center()
+	var upper_min:=INF
+	var upper_max:=-INF
+	var lower_min:=INF
+	var lower_max:=-INF
+	for pt in points:
+		var along: float=(pt-center).dot(forward)
+		if (pt-center).dot(up)>bounds.size[axes[1]]*0.18:
+			upper_min=minf(upper_min,along)
+			upper_max=maxf(upper_max,along)
+		elif (pt-center).dot(up)<-bounds.size[axes[1]]*0.18:
+			lower_min=minf(lower_min,along)
+			lower_max=maxf(lower_max,along)
+	if upper_max-upper_min<lower_max-lower_min:up=-up
+	var lower_center:=0.0
+	var lower_count:=0
+	for pt in points:
+		if (pt-center).dot(up)<-bounds.size[axes[1]]*0.15:
+			lower_center+=(pt-center).dot(forward)
+			lower_count+=1
+	if lower_count>0 and lower_center/float(lower_count)>0:forward=-forward
+	var right:=up.cross(forward).normalized()
+	var source_basis:=Basis(right,up,forward)
+	var factor:=0.25/bounds.size[axes[0]]
+	base_basis=source_basis.inverse().scaled(Vector3.ONE*factor)
+	var lower_points: Array[Vector3]=[]
+	var transformed_bounds:=AABB()
+	var first:=true
+	for pt in points:
+		var q:=base_basis*pt
+		transformed_bounds=AABB(q,Vector3.ZERO) if first else transformed_bounds.expand(q)
+		first=false
+		if (pt-center).dot(up)<-bounds.size[axes[1]]*0.14:lower_points.append(q)
+	var grip_center:=Vector3.ZERO
+	for q in lower_points:grip_center+=q
+	if lower_points.is_empty():grip_center=transformed_bounds.get_center()
+	else:grip_center/=float(lower_points.size())
+	grip=grip_center+Vector3.UP*transformed_bounds.size.y*0.12
 	imported.basis=base_basis
-	var b2: AABB=Transform3D(base_basis,Vector3.ZERO)*bounds
-	# Place its rear lower grip near the palm; model remains the source mesh.
-	grip=Vector3(b2.get_center().x,b2.position.y+b2.size.y*0.34,b2.position.z+b2.size.z*0.27)
 	imported.position=-grip
+	print("PISTOL_VISUAL_MOUNT selected=",mesh_count," size=",transformed_bounds.size," grip=",grip," axis=",forward," up=",up)
 	pickup_label=Label3D.new()
 	pickup_label.text="PISTOL • USE"
 	pickup_label.font_size=30
@@ -89,6 +148,7 @@ func configure(p: CharacterBody3D,v: Node3D,r: Node,c: Node,entry: Dictionary) -
 	model.add_child(flash)
 	flash.position=Vector3(0,0.08,0.17)
 	flash.hide()
+	calibrate_mount()
 	set_ground()
 	print("WEAPON_MESH_OK ",mesh_count," original mesh parts")
 	return true
@@ -167,24 +227,38 @@ func tick(delta: float) -> void:
 			print("WEAPON_RELOAD_OK")
 		rig.play_clip("pistol_aim" if aiming else "pistol_idle",1.0,true)
 
-func update_pose(cam: Camera3D) -> void:
-	if not equipped:return
+func hand_transform() -> Transform3D:
 	var sk: Skeleton3D=rig.skeleton
-	var hand:=sk.find_bone("Bip01 R Hand")
-	var elbow:=sk.find_bone("Bip01 R Forearm")
-	if hand<0 or elbow<0:return
-	var h: Vector3=sk.global_transform*sk.get_bone_global_pose(hand).origin
-	var e: Vector3=sk.global_transform*sk.get_bone_global_pose(elbow).origin
-	var direction: Vector3=visual.global_basis.z.normalized()
-	if aiming and not reloading:
-		direction=-cam.global_basis.z.normalized()
-	else:
-		var along:=(h-e).normalized()
-		if along.length()>0.5:direction=along
-	var up:=Vector3.UP
-	if absf(direction.dot(up))>0.94:up=visual.global_basis.x.normalized()
-	model.global_basis=Basis.looking_at(direction,up,true)
-	model.global_position=h+direction*0.045
+	var index:=sk.find_bone("Bip01 R Hand")
+	if index<0:return Transform3D.IDENTITY
+	var pose: Transform3D=sk.global_transform*sk.get_bone_global_pose(index)
+	return Transform3D(pose.basis.orthonormalized(),pose.origin)
+
+func calibrate_mount() -> void:
+	var ap: AnimationPlayer=rig.player
+	ap.play("pistol_aim",0)
+	ap.advance(0)
+	ap.seek(ap.get_animation("pistol_aim").length*0.5,true)
+	rig.skeleton.force_update_all_bone_transforms()
+	var hand:=hand_transform()
+	var sk: Skeleton3D=rig.skeleton
+	var i:=sk.find_bone("Bip01 R Finger1")
+	var p:=sk.find_bone("Bip01 R Finger4")
+	var palm:=hand.origin
+	if i>=0 and p>=0:
+		var a: Vector3=(sk.global_transform*sk.get_bone_global_pose(i)).origin
+		var b: Vector3=(sk.global_transform*sk.get_bone_global_pose(p)).origin
+		palm=palm.lerp((a+b)*0.5,0.65)
+	var forward:=visual.global_basis.z.normalized()
+	var frame:=Basis.looking_at(forward,Vector3.UP,true)
+	hand_local_mount=hand.affine_inverse()*Transform3D(frame,palm)
+	hand_calibrated=true
+	ap.stop()
+	print("PISTOL_HAND_SOCKET_OK ",hand_local_mount.origin)
+
+func update_pose(_cam: Camera3D) -> void:
+	if not equipped or not hand_calibrated:return
+	model.global_transform=hand_transform()*hand_local_mount
 	model.show()
 
 func status_text() -> String:
