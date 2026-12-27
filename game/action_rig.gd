@@ -69,7 +69,10 @@ func play_clip(clip: String,speed: float=1.0,restart: bool=false) -> bool:
 		return false
 	if current!=clip or restart or not player.is_playing():
 		if restart and current==clip: player.stop()
-		player.play(clip,0.16,1.0)
+		var blend:=0.16
+		if clip in ["punch","punch_cross","hook","front_kick","roundhouse"]:blend=0.045
+		elif clip=="combat_guard":blend=0.09
+		player.play(clip,blend,1.0)
 		current=clip
 	player.speed_scale=speed
 	return true
