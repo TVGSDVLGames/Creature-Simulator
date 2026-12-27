@@ -12,7 +12,7 @@ function sample(s,t){
 export function refinePoses(doc){
  const root=doc.getRoot(),buffer=root.listBuffers()[0],joints=root.listSkins()[0].listJoints(),nodes=new Map(joints.map(n=>[norm(n.getName()),n]));
  const anims=new Map(root.listAnimations().map(a=>[a.getName(),a]));
- const nativeClips=['knock_door','drink','phone_talk','work_table','talk','idle','wave','run','sprint'].map(n=>anims.get(n)).filter(Boolean),fists=new Map();
+ const nativeClips=['knock_door','drink','phone_talk','work_table','talk','idle','wave','run','sprint'].map(n=>anims.get(n)).filter(Boolean),fists=new Map(),grips=new Map();
  for(const side of ['l','r']){
   const digits=[];
   for(let d=1;d<=4;d++){const chain=['','1','2'].map(x=>nodes.get('bip01'+side+'finger'+d+x)).filter(Boolean);if(chain.length>=2)digits.push(chain);}
@@ -45,9 +45,10 @@ export function refinePoses(doc){
     vec3.normalize(axis,axis);
     const correction=quat.setAxisAngle(Q(),axis,Math.max([0.94,1.17,0.72][i],Math.min(angle,1.35)));
     fists.set(n,mul(r,correction));
+    grips.set(n,bestPose.get(n)??r);
    }
   }
-  for(const n of joints.filter(n=>norm(n.getName()).startsWith('bip01'+side+'finger0')))fists.set(n,bestPose.get(n)??n.getRotation());
+  for(const n of joints.filter(n=>norm(n.getName()).startsWith('bip01'+side+'finger0'))){fists.set(n,bestPose.get(n)??n.getRotation());grips.set(n,bestPose.get(n)??n.getRotation());}
   console.log('HAND_POSE_SOURCE',side,bestSource,'native flex',best);
  }
  function putConstant(clip,n,q,duration){
@@ -67,12 +68,12 @@ export function refinePoses(doc){
    const values=new Float32Array(count*4);
    for(let i=0;i<count;i++){
     const mid=old.getElement(i,[]),a=old.getElement(Math.max(0,i-1),[]),b=old.getElement(Math.min(count-1,i+1),[]);
-    values.set(quat.normalize(Q(),quat.slerp(Q(),mid,quat.slerp(Q(),a,b,0.5),0.36)),i*4);
+    values.set(quat.normalize(Q(),quat.slerp(Q(),mid,quat.slerp(Q(),a,b,0.5),0.18)),i*4);
    }
    s.setOutput(doc.createAccessor().setType('VEC4').setArray(values).setBuffer(buffer));
   }
   for(const [n,fist] of fists){
-   const q=armed.includes(name)&&norm(n.getName()).startsWith('bip01rfinger1')?quat.slerp(Q(),n.getRotation(),fist,0.32):fist;
+   const q=armed.includes(name)?(grips.get(n)??fist):fist;
    putConstant(clip,n,q,duration);
   }
   console.log('POSE_REFINED',name,fists.size);
