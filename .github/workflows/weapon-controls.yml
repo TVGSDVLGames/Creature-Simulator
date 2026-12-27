@@ -1,14 +1,14 @@
 name: Publish playable industrial yard
 on:
   push:
-    branches: [winterwood-mocap-combat]
+    branches: [winterwood-weapon-controls]
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,7 +21,9 @@ jobs:
         with:
           path: |
             cache
-          key: combat-source-v3-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py','mocap.mjs') }}
+          restore-keys: |
+            combat-source-v3-
+          key: weapon-source-v1-${{ hashFiles('fetch.mjs','native.mjs','traversal.mjs','fetch_environment.py','mocap.mjs','armed.mjs') }}
       - name: Fetch authentic 2K rigged human assets
         run: |
           npm install --no-audit --no-fund
@@ -41,23 +43,25 @@ jobs:
       - name: Import and verify real skeletal controller and level
         run: |
           godot --headless --editor --path game --import
-          timeout 90 godot --headless --path game -- --smoke 2>&1 | tee /tmp/human.log
+          timeout 130 godot --headless --path game -- --smoke 2>&1 | tee /tmp/human.log
           grep 'YARD_SMOKE_OK' /tmp/human.log
           grep 'COMBAT_CONTACT_OK' /tmp/human.log
           grep 'CMU_PLAYBACK_OK' /tmp/human.log
+          grep 'DIRECT_ATTACK_INPUT_OK' /tmp/human.log
+          grep 'WEAPON_TEST_OK' /tmp/human.log
       - name: Render actual Godot screenshot
         run: |
           xvfb-run -a godot --path game --rendering-method gl_compatibility -- --capture
           mkdir -p web
-          cp "$HOME/.local/share/godot/app_userdata/Winterwood Combat Lab/yard.png" web/preview.png
+          cp "$HOME/.local/share/godot/app_userdata/Winterwood Action Controls/yard.png" web/preview.png
           test -s web/preview.png
           xvfb-run -a godot --path game --rendering-method gl_compatibility -- --pose-sheet
           mkdir -p web/poses
           python3 - <<'PY'
           from PIL import Image, ImageDraw
           import pathlib
-          src=pathlib.Path.home()/".local/share/godot/app_userdata/Winterwood Combat Lab"
-          for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground","vault"]:
+          src=pathlib.Path.home()/".local/share/godot/app_userdata/Winterwood Action Controls"
+          for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground","vault","weapon_idle","weapon_aim","weapon_fire","weapon_reload","weapon_walk","weapon_run"]:
               if not (src/f"pose_{clip}_0.png").exists(): continue
               sheet=Image.new("RGB",(960,320))
               for i in range(3):
@@ -89,8 +93,8 @@ jobs:
           git config user.name "Winterwood Build"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f web
-          git commit -m "Publish Godot mocap combat lab [skip ci]"
-          git push origin HEAD:winterwood-mocap-combat
+          git commit -m "Publish Godot action controls [skip ci]"
+          git push origin HEAD:winterwood-weapon-controls
           HASH=$(git rev-parse HEAD)
           echo "PLAY_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/index.html"
           echo "SCREENSHOT_URL=https://rawcdn.githack.com/TVGSDVLGames/Creature-Simulator/$HASH/web/preview.png"
@@ -119,6 +123,8 @@ jobs:
           await p.screenshot({path:'/tmp/browser-render.png'});
           if(!lines.some(l=>l.includes('CONTROLLER_MOVE_OK'))) throw Error('Browser movement not confirmed');
           if(!lines.some(l=>l.includes('YARD_READY'))) throw Error('Godot scene startup not confirmed in browser console');
+          await p.keyboard.press('h'); await p.waitForTimeout(2400);
+          if(!lines.some(l=>l.includes('STRIKE_START front_kick'))) throw Error('Direct browser kick not confirmed');
           await b.close();
           console.log('BROWSER_RUNTIME_OK');
           JS

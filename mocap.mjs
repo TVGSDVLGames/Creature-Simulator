@@ -4,6 +4,9 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 const pin='09a07f54f3bbb58797325f009282d0b2048a2871';
 const root='https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/'+pin+'/';
 const jobs=[
+ ['CMU_Left_Punch','data/144/144_13.bvh',1000,1190],
+ ['CMU_Right_Punch','data/144/144_20.bvh',610,790],
+ ['CMU_Heavy_Punch','data/002/02_05.bvh',950,1080],
  ['CMU_Front_Kick','data/144/144_05.bvh',65,265],
  ['CMU_Roundhouse','data/135/135_07.bvh',55,205],
  ['CMU_Ground_Pickup','data/026/26_09.bvh',110,440]
@@ -105,7 +108,7 @@ export async function loadMocap(io,get){
   catch(e){bytes=await cached(get,'https://cdn.jsdelivr.net/gh/una-dinosauria/cmu-mocap@'+pin+'/'+file,'cache/mocap/'+name+'.bvh');}
   docs.push(toDocument(bytes.toString('utf8'),name,first,last));
  }
- await writeFile('game/assets/CMU-CREDITS.txt','Original Carnegie Mellon University Graphics Lab Motion Capture Database (https://mocap.cs.cmu.edu/), BVH conversion by Bruce Hahne, repository https://github.com/una-dinosauria/cmu-mocap at '+pin+'. Trials 144_05, 135_07 and 26_09. The data is licensed for use in commercial products, not for separate resale. Original READMEFIRST follows.\n\n'+(await get(root+'READMEFIRST.txt')).toString('utf8'));
+ await writeFile('game/assets/CMU-CREDITS.txt','Original Carnegie Mellon University Graphics Lab Motion Capture Database (https://mocap.cs.cmu.edu/), BVH conversion by Bruce Hahne, repository https://github.com/una-dinosauria/cmu-mocap at '+pin+'. Trials 144_13, 144_20, 02_05, 144_05, 135_07 and 26_09. The data is licensed for use in commercial products, not for separate resale. Original READMEFIRST follows.\n\n'+(await get(root+'READMEFIRST.txt')).toString('utf8'));
  // A genuine hand-supported vault, independent of the ordinary jump and mantle.
  const id='box-vault-mid-021',source='https://huggingface.co/datasets/rxr1/parkour-mocap-glb';
  try{

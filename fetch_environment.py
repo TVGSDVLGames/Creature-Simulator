@@ -22,14 +22,15 @@ def save(folder,name,entry):
 def prop(asset):
  f=api(asset)["gltf"]
  # Select 1K for props to preserve 2K character and ground within browser budget.
- entry=f["1k"].get("gltf") or f["1k"].get("glb")
+ res="2k" if asset=="service_pistol" else "1k"
+ entry=f[res].get("gltf") or f[res].get("glb")
  folder=P/asset
  name=urllib.parse.unquote(entry["url"].split("/")[-1])
  rec=[save(folder,name,entry)]
  for dep,e in entry.get("include",{}).items(): rec.append(save(folder,dep,e))
  print("PROP_READY",asset,sum(x["bytes"] for x in rec),flush=True)
- return asset,{"scene":rec[0]["path"],"source":"https://polyhaven.com/a/"+asset,"resolution":"1k","files":rec}
-ids=["barrel_03","wooden_military_crate","concrete_road_barrier_02","plastic_crate_01"]
+ return asset,{"scene":rec[0]["path"],"source":"https://polyhaven.com/a/"+asset,"resolution":res,"files":rec}
+ids=["barrel_03","wooden_military_crate","concrete_road_barrier_02","plastic_crate_01","service_pistol"]
 with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool: props=dict(pool.map(prop,ids))
 def flatten(obj,trail=()):
  if isinstance(obj,dict):

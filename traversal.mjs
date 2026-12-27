@@ -67,11 +67,11 @@ export async function addTraversal(targetDoc,io,get){
   jump_land:['Jump_Land','NinjaJump_Land'],
   mantle:['ClimbUp_1m','Climb_Up_1m','ClimbUp1m','ClimbUp_1m_RM'],
   roll:['Roll'],
-  punch:['Punch_Jab'],
-  punch_cross:['Punch_Cross'],
+  punch:['CMU_Left_Punch'],
+  punch_cross:['CMU_Right_Punch'],
   pickup:['PickUp_Table'],
   carry:['Walk_Carry_Loop'],
-  hook:['Melee_Hook'],
+  hook:['CMU_Heavy_Punch'],
   hit_chest:['Hit_Chest'],
   hit_head:['Hit_Head'],
   hit_heavy:['Hit_Knockback'],
@@ -79,9 +79,15 @@ export async function addTraversal(targetDoc,io,get){
   front_kick:['CMU_Front_Kick'],
   roundhouse:['CMU_Roundhouse'],
   pickup_ground:['CMU_Ground_Pickup'],
-  vault:['Parkour_Vault']
+  vault:['Parkour_Vault'],
+  weapon_idle:['Pistol_Idle_Loop'],
+  weapon_aim:['Pistol_Aim_Neutral'],
+  weapon_fire:['Pistol_Shoot'],
+  weapon_reload:['Pistol_Reload']
  };
  const result=[];
+ const neutral=root.listAnimations().find(a=>a.getName()==='idle');
+ const neutralTracks=new Map(neutral.listChannels().filter(c=>c.getTargetPath()==='rotation').map(c=>[c.getTargetNode(),c.getSampler().getOutput().getElement(0,[])]));
  for(const [name,aliases] of Object.entries(specs)){
   let source,clip;
   for(const lib of libraries){
@@ -161,6 +167,8 @@ export async function addTraversal(targetDoc,io,get){
    function targetWorld(n){if(!n)return Q();if(desired.has(n))return desired.get(n);return mul(targetWorld(getParent(n)),n.getRotation());}
    for(const [r,n] of pairs){
     let local=quat.normalize(Q(),mul(inv(targetWorld(getParent(n))),desired.get(n)));
+    // Recorded strikes supply elbow/shoulder motion; use the original native wrist posture to prevent extreme cross-rig wrist twist.
+    if(['punch','punch_cross','hook','front_kick','roundhouse'].includes(name)&&/hand$/.test(r))local=quat.normalize(Q(),neutralTracks.get(n)??n.getRotation());
     const a=rotations.get(n);
     if(frame&&quat.dot(local,a.subarray((frame-1)*4,frame*4))<0)local=quat.scale(Q(),local,-1);
     a.set(local,frame*4);
@@ -171,7 +179,7 @@ export async function addTraversal(targetDoc,io,get){
    // World movement is collision driven. Keep only modest animated hip bob.
    if(name==='mantle'||name==='vault')y=0;
    y=Math.max(-0.55,Math.min(0.16,y));
-   if(['roll','front_kick','roundhouse','pickup_ground'].includes(name)){
+   if(['roll','front_kick','roundhouse','pickup_ground','punch','punch_cross','hook'].includes(name)){
     const positions=new Map();
     function posedPosition(n){
      if(!n)return V();
@@ -201,6 +209,14 @@ export async function addTraversal(targetDoc,io,get){
   }
   for(const [node,values] of rotations)track(node,'rotation',values,'VEC4');
   track(hipsT,'translation',pos,'VEC3');
+  // Every fighting clip explicitly sets native finger poses so the previous carry/gesture cannot leak into an attack.
+  if(['punch','punch_cross','hook','front_kick','roundhouse','weapon_idle','weapon_aim','weapon_fire','weapon_reload'].includes(name)){
+   for(const n of targetNodes.filter(n=>/finger|thumb/i.test(n.getName()))){
+    const q=neutralTracks.get(n)??n.getRotation(),a=new Float32Array(frames*4);
+    for(let k=0;k<frames;k++)a.set(q,k*4);
+    track(n,'rotation',a,'VEC4');
+   }
+  }
   console.log('TRAVERSAL_IMPORTED',name,clip.getName(),pairs.length,'joints',duration);
   result.push({name,source:clip.getName().startsWith('CMU_')?'CMU / Bruce Hahne '+clip.getName():name==='vault'?'hhtools Parkour Mocap Apache-2.0':'Quaternius '+clip.getName(),tracks:pairs.length+1,duration});
  }

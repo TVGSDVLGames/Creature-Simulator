@@ -1,3 +1,4 @@
+import { composeArmed } from './armed.mjs';
 import { addNative } from './native.mjs';
 import { addTraversal } from './traversal.mjs';
 import { NodeIO } from '@gltf-transform/core';
@@ -85,7 +86,7 @@ for(const name of names){
  }
  if(clips.length<20||root.listSkins().length===0)throw Error('Incomplete character '+name);
  const extra=await addTraversal(doc,io,get);
- clips.push(...extra,...await addNative(doc,io,get,gender));
+ clips.push(...extra,...await addNative(doc,io,get,gender),...composeArmed(doc));
  const output=path.join(assets,name+'.glb');
  await doc.transform(dequantize());
  await io.write(output,doc);

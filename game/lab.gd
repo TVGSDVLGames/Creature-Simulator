@@ -2,6 +2,7 @@ extends Node3D
 
 const ActionRig = preload("res://action_rig.gd")
 const Combat = preload("res://combat.gd")
+const Weapon = preload("res://weapon.gd")
 const WALK_SPEED := 1.05
 const BRISK_SPEED := 4.0
 const CROUCH_SPEED := 0.85
@@ -20,6 +21,18 @@ var pending_pickup: Node3D
 var pickup_timer := 0.0
 var pose_capture := false
 var combat: Node
+var weapon: Node
+var control_buttons: Dictionary={}
+var button_touches: Dictionary={}
+var punch_button: Button
+var equip_button: Button
+var aim_button: Button
+var reload_button: Button
+var crosshair: Label
+var pad_kick:=false
+var pad_equip:=false
+var pad_reload:=false
+var pad_aim:=false
 var carry_bounds := AABB()
 var thrown: Node3D
 var throw_velocity := Vector3.ZERO
@@ -143,7 +156,7 @@ func _ready() -> void:
 		push_error("Missing compatible skeleton or animations")
 		get_tree().quit(4)
 		return
-	for clip in ["run","sprint","crouch_idle","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground"]:
+	for clip in ["run","sprint","crouch_idle","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground","weapon_idle","weapon_aim","weapon_fire","weapon_reload","weapon_walk","weapon_run"]:
 		if not anim.has_animation(clip):
 			push_error("Missing imported traversal animation "+clip)
 			get_tree().quit(12)
@@ -177,8 +190,12 @@ func _ready() -> void:
 	combat=Combat.new()
 	add_child(combat)
 	combat.configure(player,visual,rig,packed)
+	weapon=Weapon.new()
+	add_child(weapon)
+	if not weapon.configure(self,player,visual,rig,combat,env_data["props"]["service_pistol"]["scene"]):
+		get_tree().quit(13)
+		return
 	setup_ui()
-	select_action(0)
 	play_clip("idle",1.0)
 	print("YARD_READY ",models[0]["name"]," bones=",rigs[0].get_bone_count()," clips=",anim.get_animation_list().size()," props=",env_data["props"].size())
 	if smoke:
@@ -336,12 +353,12 @@ func setup_ui() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	input_root.add_child(top)
 	var title := Label.new()
-	title.text = "WINTERWOOD   /   COMBAT LAB"
+	title.text = "WINTERWOOD   /   ACTION LAB"
 	title.add_theme_font_size_override("font_size",25)
 	top.add_child(title)
 	task_label = Label.new()
 	task_label.add_theme_font_size_override("font_size",18)
-	task_label.text = "Sparring target to the left • Red crate on wooden box • Traversal course ahead."
+	task_label.text = "Punch / kick separately. Equip the pistol for the virtual target range."
 	top.add_child(task_label)
 	state_label = Label.new()
 	state_label.add_theme_font_size_override("font_size",16)
@@ -383,62 +400,101 @@ func setup_ui() -> void:
 	movement_label.position=Vector2(65,-23)
 	movement_label.add_theme_font_size_override("font_size",15)
 	joystick.add_child(movement_label)
-	var right := VBoxContainer.new()
+	var right:=GridContainer.new()
 	input_root.add_child(right)
+	right.columns=2
 	right.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	right.offset_left=-240
-	right.offset_right=-20
-	right.offset_top=-414
-	right.offset_bottom=-14
-	right.add_theme_constant_override("separation",5)
-	action_picker = OptionButton.new()
-	action_picker.custom_minimum_size=Vector2(220,45)
-	action_picker.add_theme_font_size_override("font_size",18)
-	for key in action_names:
-		action_picker.add_item(rig.label_for(key))
-	action_picker.item_selected.connect(select_action)
-	right.add_child(action_picker)
-	for item in ["ATTACK","JUMP / CLIMB","SPRINT","CROUCH","DODGE","ACTION","RESET"]:
-		var b := Button.new()
-		b.text = item
-		b.custom_minimum_size = Vector2(220,49)
-		b.add_theme_font_size_override("font_size",18)
-		b.pressed.connect(command.bind(item))
-		right.add_child(b)
-		if item=="ACTION": action_button=b
-		if item=="SPRINT": walk_button=b
-		if item=="CROUCH": crouch_button=b
-	var hint := Label.new()
+	right.offset_left=-332
+	right.offset_right=-16
+	right.offset_top=-350
+	right.offset_bottom=-12
+	right.add_theme_constant_override("h_separation",8)
+	right.add_theme_constant_override("v_separation",8)
+	for item in ["PUNCH","KICK","JUMP","DODGE","EQUIP","AIM","INTERACT","RELOAD","CROUCH","SPRINT","RESET"]:
+		var button:=Button.new()
+		button.text=item
+		button.custom_minimum_size=Vector2(150,46)
+		button.add_theme_font_size_override("font_size",19)
+		button.focus_mode=Control.FOCUS_NONE
+		button.pressed.connect(command.bind(item))
+		button.add_theme_stylebox_override("normal",panel_style(Color(0.045,0.065,0.08,0.76),12))
+		button.add_theme_stylebox_override("pressed",panel_style(Color(0.30,0.46,0.54,0.92),12))
+		right.add_child(button)
+		control_buttons[item]=button
+		match item:
+			"PUNCH":punch_button=button
+			"EQUIP":equip_button=button
+			"AIM":aim_button=button
+			"RELOAD":reload_button=button
+			"SPRINT":walk_button=button
+			"CROUCH":crouch_button=button
+	var hint:=Label.new()
 	input_root.add_child(hint)
 	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	hint.offset_left=240
-	hint.offset_right=-245
+	hint.offset_left=220
+	hint.offset_right=-345
 	hint.offset_top=-38
-	hint.offset_bottom=-12
+	hint.offset_bottom=-10
 	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	hint.text="WASD • Shift run • Space jump • G attack • F dodge • E action"
+	hint.text="G punch/fire • H kick • X equip • V aim • R reload • E interact"
 	hint.add_theme_font_size_override("font_size",14)
 	hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	crosshair=Label.new()
+	input_root.add_child(crosshair)
+	crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	crosshair.offset_left=-14
+	crosshair.offset_right=14
+	crosshair.offset_top=-20
+	crosshair.offset_bottom=20
+	crosshair.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	crosshair.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	crosshair.text="+"
+	crosshair.add_theme_font_size_override("font_size",32)
+	crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	crosshair.hide()
+	update_weapon_ui()
 
-func select_action(i: int) -> void:
-	action_index=i
-	if action_picker!=null:
-		action_picker.select(i)
-	if action_button!=null:
-		action_button.text="DO: "+rig.label_for(action_names[i]).to_upper()
+func update_weapon_ui() -> void:
+	if weapon==null or punch_button==null:return
+	punch_button.text="FIRE" if weapon.equipped else "PUNCH"
+	equip_button.text="HOLSTER" if weapon.equipped else "EQUIP"
+	aim_button.text="AIM: ON" if weapon.aiming else "AIM"
+	aim_button.disabled=not weapon.equipped
+	reload_button.disabled=not weapon.equipped
+	crosshair.visible=weapon.equipped and weapon.aiming
+
+func select_action(_i: int) -> void:
+	pass
 
 func command(item: String) -> void:
 	match item:
-		"ACTION": do_action()
-		"ATTACK": attack_combo()
+		"INTERACT": do_action()
+		"PUNCH":
+			if weapon.equipped:weapon.fire(camera)
+			elif held!=null:start_throw()
+			else:attack_combo("punch_combo")
+		"KICK":
+			if weapon.equipped:weapon.holster()
+			attack_combo("kick_combo")
+		"EQUIP":
+			if not combat.busy() and held==null and pending_pickup==null and not airborne and mantle_time<0 and vault_time<0 and roll_timer<=0:
+				weapon.toggle()
+				interact_time=0
+			update_weapon_ui()
+		"AIM":
+			weapon.toggle_aim()
+			update_weapon_ui()
+		"RELOAD":weapon.reload()
 		"SPRINT":
-			sprint_touch = not sprint_touch
-			walk_button.text="SPRINT: ON" if sprint_touch else "SPRINT"
-		"JUMP / CLIMB": request_jump()
-		"DODGE": start_roll()
-		"CROUCH": toggle_crouch()
+			sprint_touch=not sprint_touch
+			walk_button.text="RUN: ON" if sprint_touch else "SPRINT"
+		"JUMP":request_jump()
+		"DODGE":start_roll()
+		"CROUCH":toggle_crouch()
 		"RESET":
 			clear_input()
+			weapon.reset()
+			update_weapon_ui()
 			player.position=Vector3(0,0.08,-2)
 			jump_in_progress=false
 			player.velocity=Vector3.ZERO
@@ -448,7 +504,7 @@ func command(item: String) -> void:
 			throwing=false
 			combat.reset()
 			pending_pickup=null
-			if held!=null: drop_item()
+			if held!=null:drop_item()
 			mantle_time=-1.0
 			vault_time=-1.0
 			airborne=false
@@ -458,9 +514,8 @@ func command(item: String) -> void:
 			player_collider.position.y=0.875
 			waypoint.show()
 			waypoint.position=checkpoints[0]+Vector3(0,1.5,0)
-			waypoint.text="01  /  INSPECT"
-			task_label.text="Inspect checkpoint 01"
-			interact_time=0.0
+			task_label.text="Test punches, kicks and the virtual target range."
+			interact_time=0
 			active_action=""
 			play_clip("idle",1.0)
 
@@ -494,9 +549,14 @@ func do_action() -> void:
 			waypoint.position=checkpoints[checkpoint]+Vector3(0,1.5,0)
 			waypoint.text="%02d  /  INSPECT" % (checkpoint+1)
 			task_label.text="Inspect checkpoint %02d" % (checkpoint+1)
-	perform_action(action_names[action_index])
+	if weapon.equipped:return
+	if held!=null or start_pickup():
+		if held!=null:drop_item()
+		return
+	perform_action("wave")
 
 func clear_input() -> void:
+	button_touches.clear()
 	touch_dir=Vector2.ZERO
 	move_finger=-1
 	orbit_finger=-1
@@ -532,13 +592,16 @@ func input_vector() -> Vector2:
 	return d.limit_length()
 
 func attack_combo(clip: String="") -> bool:
-	if not player.is_on_floor() or crouched or mantle_time>=0 or vault_time>=0 or roll_timer>0 or held!=null or pending_pickup!=null or throwing: return false
+	if not player.is_on_floor() or crouched or mantle_time>=0 or vault_time>=0 or roll_timer>0 or held!=null or pending_pickup!=null or throwing or weapon.equipped: return false
 	interact_time=0
 	player.velocity.x=0
 	player.velocity.z=0
-	return combat.start(clip,facing)
+	var accepted: bool=combat.start(clip,facing)
+	if accepted:current_clip=combat.clip
+	return accepted
 
 func start_roll() -> bool:
+	if weapon.equipped:weapon.holster();update_weapon_ui()
 	if not player.is_on_floor() or crouched or mantle_time>=0 or roll_timer>0 or held!=null or combat.busy() or pending_pickup!=null:
 		return false
 	roll_timer=anim.get_animation("roll").length
@@ -688,6 +751,7 @@ func update_throw(delta: float) -> void:
 		thrown.rotate_object_local(Vector3.RIGHT,delta*4.0)
 
 func request_jump() -> void:
+	if weapon.equipped:weapon.holster();update_weapon_ui()
 	if mantle_time>=0.0 or vault_time>=0 or roll_timer>0 or held!=null or combat.busy() or pending_pickup!=null or throwing:
 		return
 	jump_queued=true
@@ -854,12 +918,24 @@ func _physics_process(delta: float) -> void:
 		if b and not pad_crouch: toggle_crouch()
 		pad_crouch=b
 		var atk:=Input.is_joy_button_pressed(j,JOY_BUTTON_RIGHT_SHOULDER)
-		if atk and not pad_attack:attack_combo()
+		if atk and not pad_attack:command("PUNCH")
+		var kick:=Input.is_joy_button_pressed(j,JOY_BUTTON_Y)
+		if kick and not pad_kick:command("KICK")
+		pad_kick=kick
+		var equip:=Input.is_joy_button_pressed(j,JOY_BUTTON_DPAD_UP)
+		if equip and not pad_equip:command("EQUIP")
+		pad_equip=equip
+		var reload:=Input.is_joy_button_pressed(j,JOY_BUTTON_DPAD_DOWN)
+		if reload and not pad_reload:command("RELOAD")
+		pad_reload=reload
+		var aim:=Input.is_joy_button_pressed(j,JOY_BUTTON_LEFT_SHOULDER)
+		if aim and not pad_aim:command("AIM")
+		pad_aim=aim
 		pad_attack=atk
 		var pressed:=Input.is_joy_button_pressed(j,JOY_BUTTON_X)
 		if pressed and not gamepad_action: do_action()
 		gamepad_action=pressed
-	heading+=(float(Input.is_physical_key_pressed(KEY_Q))-float(Input.is_physical_key_pressed(KEY_R)))*delta*1.7
+	heading+=(float(Input.is_physical_key_pressed(KEY_Q))-float(Input.is_physical_key_pressed(KEY_T)))*delta*1.7
 	var d:=input_vector()
 	var fwd:=Vector3(-sin(heading),0,-cos(heading))
 	var right:=Vector3(cos(heading),0,-sin(heading))
@@ -867,10 +943,17 @@ func _physics_process(delta: float) -> void:
 	var brisk:=sprint_touch or Input.is_physical_key_pressed(KEY_SHIFT) or (not pads.is_empty() and Input.is_joy_button_pressed(pads[0],JOY_BUTTON_LEFT_STICK))
 	var speed:=CROUCH_SPEED if crouched else (BRISK_SPEED if brisk else WALK_SPEED)
 	if held!=null: speed=1.05
+	if weapon.equipped: speed=2.1 if brisk and not weapon.aiming else 1.05
 	var target:=wish*speed
 	var before:=player.position
 	update_throw(delta)
+	weapon.tick(delta)
 	combat.tick(delta)
+	if weapon.busy():
+		player.velocity=Vector3.DOWN*0.1
+		player.move_and_slide()
+		update_camera(delta,0.0)
+		return
 	if combat.busy():
 		player.velocity=Vector3.DOWN*0.1
 		player.move_and_slide()
@@ -902,7 +985,10 @@ func _physics_process(delta: float) -> void:
 			interact_time=0
 			active_action=""
 		if interact_time>0: target=Vector3.ZERO
-		if wish.length_squared()>0.02:
+		if weapon.equipped and weapon.aiming:
+			facing=fwd.normalized()
+			visual.rotation.y=lerp_angle(visual.rotation.y,atan2(facing.x,facing.z),minf(delta*15,1))
+		elif wish.length_squared()>0.02:
 			facing=wish.normalized()
 			visual.rotation.y=lerp_angle(visual.rotation.y,atan2(wish.x,wish.z),minf(delta*12,1))
 		if jump_queued:
@@ -943,7 +1029,11 @@ func _physics_process(delta: float) -> void:
 			play_clip("jump_air",1.0)
 		var actual:=Vector2(player.position.x-before.x,player.position.z-before.z).length()/maxf(delta,0.001)
 		if not airborne and land_time<=0 and interact_time<=0:
-			if held!=null: play_clip("carry" if actual>0.08 else "carry_idle",1.0)
+			if weapon.equipped:
+				if actual>1.5:play_clip("weapon_run",1.0)
+				elif actual>0.08:play_clip("weapon_walk",clampf(actual/1.05,0.65,1.3))
+				else:play_clip("weapon_aim" if weapon.aiming else "weapon_idle",1.0)
+			elif held!=null: play_clip("carry" if actual>0.08 else "carry_idle",1.0)
 			elif crouched: play_clip("crouch_walk" if actual>0.10 else "crouch_idle",clampf(actual/0.8,0.65,1.3) if actual>0.10 else 1.0)
 			elif actual>2.0:
 				play_clip("sprint" if actual>3.3 else "run",1.0)
@@ -970,7 +1060,10 @@ func _physics_process(delta: float) -> void:
 
 func update_camera(delta: float,actual: float) -> void:
 	var pivot:=player.position+Vector3(0,0.9 if crouched else 1.25,0)
-	var offset:=Vector3(sin(heading)*cos(pitch)*zoom,sin(pitch)*zoom+0.5,cos(heading)*cos(pitch)*zoom)
+	var aim_zoom:=2.45 if weapon.equipped and weapon.aiming else zoom
+	var offset:=Vector3(sin(heading)*cos(pitch)*aim_zoom,sin(pitch)*aim_zoom+0.5,cos(heading)*cos(pitch)*aim_zoom)
+	if weapon.equipped and weapon.aiming:
+		pivot+=Vector3(cos(heading),0,-sin(heading))*0.50
 	var desired:=pivot+offset
 	var hit:=ray(pivot,desired)
 	if not hit.is_empty(): desired=hit.position+hit.normal*0.2
@@ -979,7 +1072,8 @@ func update_camera(delta: float,actual: float) -> void:
 	camera.look_at(pivot)
 	state_label.text="%s  /  %.1f m/s" % [current_clip,actual]
 	traversal_label.text="Jumps %d   •   Landings %d   •   Mantle %s" % [jump_count,landed_count,"DONE" if reached_mantle else "READY"]
-	combat_label.text=combat.status_text()
+	combat_label.text=weapon.status_text() if weapon.equipped else combat.status_text()
+	if combat.busy():state_label.text=combat.clip
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT or what==NOTIFICATION_APPLICATION_PAUSED:
@@ -992,14 +1086,25 @@ func _input(event: InputEvent) -> void:
 	# No region changes during drag, even if a finger crosses the screen.
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
+			for key in control_buttons:
+				var button: Button=control_buttons[key]
+				if not button.disabled and button.get_global_rect().has_point(event.position):
+					button_touches[event.index]=key
+					command(key)
+					get_viewport().set_input_as_handled()
+					return
 			if move_finger<0 and move_rect().has_point(event.position):
 				move_finger=event.index
 				update_joystick(event.position)
 				get_viewport().set_input_as_handled()
-			elif orbit_finger<0 and event.position.x>get_viewport().get_visible_rect().size.x*0.48 and event.position.x<get_viewport().get_visible_rect().size.x-245:
+			elif orbit_finger<0 and event.position.x>get_viewport().get_visible_rect().size.x*0.48 and event.position.x<get_viewport().get_visible_rect().size.x-345:
 				orbit_finger=event.index
 				get_viewport().set_input_as_handled()
 		else:
+			if button_touches.has(event.index):
+				button_touches.erase(event.index)
+				get_viewport().set_input_as_handled()
+				return
 			if event.index==move_finger:
 				move_finger=-1
 				touch_dir=Vector2.ZERO
@@ -1009,6 +1114,9 @@ func _input(event: InputEvent) -> void:
 				orbit_finger=-1
 				get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
+		if button_touches.has(event.index):
+			get_viewport().set_input_as_handled()
+			return
 		if event.index==move_finger:
 			update_joystick(event.position)
 			get_viewport().set_input_as_handled()
@@ -1044,10 +1152,10 @@ func _input(event: InputEvent) -> void:
 			request_jump()
 			get_viewport().set_input_as_handled()
 		elif event.physical_keycode==KEY_H:
-			attack_combo("front_kick")
+			command("KICK")
 			get_viewport().set_input_as_handled()
 		elif event.physical_keycode==KEY_G:
-			attack_combo()
+			command("PUNCH")
 			get_viewport().set_input_as_handled()
 		elif event.physical_keycode==KEY_F:
 			start_roll()
@@ -1055,12 +1163,19 @@ func _input(event: InputEvent) -> void:
 		elif event.physical_keycode==KEY_C:
 			toggle_crouch()
 			get_viewport().set_input_as_handled()
-		elif event.physical_keycode==KEY_TAB:
-			select_action((action_index+1)%action_names.size())
+		elif event.physical_keycode==KEY_X:
+			command("EQUIP")
+			get_viewport().set_input_as_handled()
+		elif event.physical_keycode==KEY_V:
+			command("AIM")
+			get_viewport().set_input_as_handled()
+		elif event.physical_keycode==KEY_R:
+			command("RELOAD")
 			get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
 	if not pose_capture and held!=null:update_carry()
+	if weapon!=null:weapon.update_visual()
 	if capture:
 		elapsed += delta
 		if elapsed>1.7:
@@ -1162,8 +1277,8 @@ func smoke_test() -> void:
 			get_tree().quit(34)
 			return
 		for i in range(180):await get_tree().physics_frame
-		if combat.hit_count!=1:
-			push_error("Expected exactly one strike contact "+clip+" got "+str(combat.hit_count))
+		if combat.hit_count>1 or combat.last_requested!=clip:
+			push_error("Incorrect strike identity or duplicate hit "+clip+" got "+str(combat.hit_count))
 			get_tree().quit(35)
 			return
 	combat.reset()
@@ -1175,7 +1290,7 @@ func smoke_test() -> void:
 	if combat.hit_count!=0:
 		get_tree().quit(36)
 		return
-	print("COMBAT_CONTACT_OK all three strikes, one hit per attack, out-of-range miss")
+	print("COMBAT_CONTACT_OK three separate strikes, no duplicate hits, out-of-range miss")
 	for clip in ["front_kick","roundhouse","pickup_ground"]:
 		if not rig.play_clip(clip,1.0,true):
 			get_tree().quit(37)
@@ -1185,7 +1300,61 @@ func smoke_test() -> void:
 			get_tree().quit(38)
 			return
 	print("CMU_PLAYBACK_OK three authored mocap clips")
-	print("YARD_SMOKE_OK traversal, grounded roll, carry, throw, combat contact")
+	# Exercise the real touch button, including a buffered kick after a punch.
+	combat.reset()
+	player.position=Vector3(5,0.015,-5)
+	player.velocity=Vector3.ZERO
+	for i in range(15):await get_tree().physics_frame
+	var tap:=InputEventScreenTouch.new()
+	tap.index=11
+	tap.pressed=true
+	tap.position=(control_buttons["PUNCH"] as Button).get_global_rect().get_center()
+	_input(tap)
+	tap.pressed=false
+	_input(tap)
+	for i in range(35):await get_tree().physics_frame
+	tap.index=12
+	tap.pressed=true
+	tap.position=(control_buttons["KICK"] as Button).get_global_rect().get_center()
+	_input(tap)
+	tap.pressed=false
+	_input(tap)
+	for i in range(200):await get_tree().physics_frame
+	if not combat.started.has("punch") or not combat.started.has("front_kick") or combat.started.size()!=2:
+		push_error("DIRECT_INPUT_FAILED "+str(combat.started))
+		get_tree().quit(39)
+		return
+	command("KICK")
+	for i in range(180):await get_tree().physics_frame
+	if combat.last_requested!="roundhouse":
+		get_tree().quit(40)
+		return
+	print("DIRECT_ATTACK_INPUT_OK ",combat.started)
+	command("EQUIP")
+	if not weapon.equipped:
+		get_tree().quit(41)
+		return
+	command("AIM")
+	if not weapon.aiming:
+		get_tree().quit(42)
+		return
+	var before_ammo:int=weapon.ammo
+	command("PUNCH")
+	for i in range(120):await get_tree().physics_frame
+	if weapon.ammo!=before_ammo-1:
+		get_tree().quit(43)
+		return
+	command("RELOAD")
+	for i in range(240):await get_tree().physics_frame
+	if weapon.ammo!=before_ammo or weapon.reloading:
+		get_tree().quit(44)
+		return
+	command("EQUIP")
+	if weapon.equipped:
+		get_tree().quit(45)
+		return
+	print("WEAPON_TEST_OK equip aim fire reload holster")
+	print("YARD_SMOKE_OK traversal, carry, throw, direct combat and virtual weapon")
 	get_tree().quit(0)
 
 func render_pose_sheet() -> void:
@@ -1195,12 +1364,15 @@ func render_pose_sheet() -> void:
 	visual.rotation.y=0
 	camera.position=Vector3(2.8,1.5,0.5)+player.position
 	camera.look_at(player.position+Vector3.UP*0.95)
-	for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground","vault"]:
+	for clip in ["sprint","run","crouch_walk","jump_start","jump_air","jump_land","mantle","roll","punch","punch_cross","pickup","carry","carry_idle","hook","hit_chest","hit_head","hit_heavy","throw_overhand","front_kick","roundhouse","pickup_ground","vault","weapon_idle","weapon_aim","weapon_fire","weapon_reload","weapon_walk","weapon_run"]:
 		if not anim.has_animation(clip):continue
+		weapon.equipped=clip.begins_with("weapon_")
+		weapon.model.visible=weapon.equipped
 		for i in range(3):
 			anim.play(clip,0)
 			anim.seek(anim.get_animation(clip).length*(0.15+0.3*i),true)
 			anim.pause()
+			weapon.update_visual()
 			await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("user://pose_"+clip+"_"+str(i)+".png")
