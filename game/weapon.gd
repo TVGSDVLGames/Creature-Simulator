@@ -65,7 +65,7 @@ func configure(p: CharacterBody3D,v: Node3D,r: Node,c: Node,entry: Dictionary) -
 				palm_points+=pt
 				count+=1
 	if count==0:return false
-	grip=base_basis*(palm_points/float(count)+Vector3.UP*0.018)
+	grip=base_basis*(palm_points/float(count)+Vector3.UP*0.025)
 	imported.basis=base_basis
 	imported.position=-grip
 	print("PISTOL_VARIANT_OK original intact mesh ",mesh_count," grip=",grip)
@@ -183,7 +183,7 @@ func calibrate_mount() -> void:
 	if i>=0 and p>=0:
 		var a: Vector3=(sk.global_transform*sk.get_bone_global_pose(i)).origin
 		var b: Vector3=(sk.global_transform*sk.get_bone_global_pose(p)).origin
-		palm=palm.lerp((a+b)*0.5,0.65)
+		palm=palm.lerp((a+b)*0.5,0.45)
 	var forward:=visual.global_basis.z.normalized()
 	var frame:=Basis.looking_at(forward,Vector3.UP,true)
 	hand_local_mount=hand.affine_inverse()*Transform3D(frame,palm)
