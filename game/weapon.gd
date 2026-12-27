@@ -41,99 +41,34 @@ func configure(p: CharacterBody3D,v: Node3D,r: Node,c: Node,entry: Dictionary) -
 	get_parent().add_child(model)
 	imported=pack.instantiate() as Node3D
 	model.add_child(imported)
-	# Select one complete original display variant; never scale the entire collection.
-	var meshes: Array[MeshInstance3D]=[]
+	# Use the named intact visual variant, not loose parts or the alternate display.
+	var main: MeshInstance3D
 	for node in imported.find_children("*","MeshInstance3D",true,false):
 		var m:=node as MeshInstance3D
-		if m.mesh!=null:meshes.append(m)
-	if meshes.is_empty():return false
-	var main: MeshInstance3D=meshes[0]
-	var largest:=0.0
-	for m in meshes:
-		var box: AABB=m.global_transform*m.get_aabb()
-		print("PISTOL_SOURCE_PART ",m.name," center=",box.get_center()," size=",box.size)
-		var label:=str(m.name).to_lower()
-		if label.contains("bullet") or label.contains("cartridge") or label.contains("magazine") or label.contains("mag_"):continue
-		var sorted_sizes: Array[float]=[box.size.x,box.size.y,box.size.z]
-		sorted_sizes.sort()
-		var measure:=sorted_sizes[1]*sorted_sizes[2]
-		if measure>largest:
-			largest=measure
-			main=m
-	var anchor: AABB=main.global_transform*main.get_aabb()
-	var bounds:=anchor
-	var chosen: Array[MeshInstance3D]=[main]
-	for m in meshes:
-		if m==main:continue
-		var box: AABB=m.global_transform*m.get_aabb()
-		var label:=str(m.name).to_lower()
-		var near:=anchor.grow(anchor.size.length()*0.10).intersects(box)
-		if not near or label.contains("bullet") or label.contains("cartridge") or label.contains("ammo"):
-			m.hide()
-			continue
-		if box.size.length()>anchor.size.length()*0.82 and box.get_center().distance_to(anchor.get_center())>anchor.size.length()*0.23:
-			m.hide()
-			continue
-		chosen.append(m)
-		bounds=bounds.merge(box)
-	var points: Array[Vector3]=[]
-	for m in chosen:
-		for surface in m.mesh.get_surface_count():
-			var arrays:=m.mesh.surface_get_arrays(surface)
-			var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
-			var stride:=maxi(1,int(vertices.size()/2400))
-			for i in range(0,vertices.size(),stride):
-				points.append(m.global_transform*vertices[i])
-	if points.size()<20:return false
-	mesh_count=chosen.size()
-	# Infer upright orientation from selected geometry, including side-laid assets.
-	var axes: Array[int]=[0,1,2]
-	axes.sort_custom(func(i: int,j: int):return bounds.size[i]>bounds.size[j])
-	var forward:=Vector3.ZERO
-	forward[axes[0]]=1
-	var up:=Vector3.ZERO
-	up[axes[1]]=1
-	var center:=bounds.get_center()
-	var upper_min:=INF
-	var upper_max:=-INF
-	var lower_min:=INF
-	var lower_max:=-INF
-	for pt in points:
-		var along: float=(pt-center).dot(forward)
-		if (pt-center).dot(up)>bounds.size[axes[1]]*0.18:
-			upper_min=minf(upper_min,along)
-			upper_max=maxf(upper_max,along)
-		elif (pt-center).dot(up)<-bounds.size[axes[1]]*0.18:
-			lower_min=minf(lower_min,along)
-			lower_max=maxf(lower_max,along)
-	if upper_max-upper_min<lower_max-lower_min:up=-up
-	var lower_center:=0.0
-	var lower_count:=0
-	for pt in points:
-		if (pt-center).dot(up)<-bounds.size[axes[1]]*0.15:
-			lower_center+=(pt-center).dot(forward)
-			lower_count+=1
-	if lower_count>0 and lower_center/float(lower_count)>0:forward=-forward
-	var right:=up.cross(forward).normalized()
-	var source_basis:=Basis(right,up,forward)
-	var factor:=0.25/bounds.size[axes[0]]
-	base_basis=source_basis.inverse().scaled(Vector3.ONE*factor)
-	var lower_points: Array[Vector3]=[]
-	var transformed_bounds:=AABB()
-	var first:=true
-	for pt in points:
-		var q:=base_basis*pt
-		transformed_bounds=AABB(q,Vector3.ZERO) if first else transformed_bounds.expand(q)
-		first=false
-		if (pt-center).dot(up)<-bounds.size[axes[1]]*0.14:lower_points.append(q)
-	var grip_center:=Vector3.ZERO
-	for q in lower_points:grip_center+=q
-	if lower_points.is_empty():grip_center=transformed_bounds.get_center()
-	else:grip_center/=float(lower_points.size())
-	grip=grip_center+Vector3.UP*transformed_bounds.size.y*0.12
+		var name_lower:=str(m.name).to_lower()
+		var chosen:=name_lower.ends_with("pistol_a") or name_lower.ends_with("slide_a") or name_lower.ends_with("hammer_a") or name_lower.ends_with("trigger_a")
+		m.visible=chosen
+		if chosen:mesh_count+=1
+		if name_lower.ends_with("pistol_a"):main=m
+	if main==null or mesh_count!=4:return false
+	# Asset-space orientation established from the named source mesh and slide.
+	var bounds: AABB=main.global_transform*main.get_aabb()
+	base_basis=Basis(Vector3.UP,-PI/2.0)
+	var palm_points:=Vector3.ZERO
+	var count:=0
+	for surface in main.mesh.get_surface_count():
+		var arrays:=main.mesh.surface_get_arrays(surface)
+		var verts: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+		for vertex in verts:
+			var pt: Vector3=main.global_transform*vertex
+			if pt.y<bounds.position.y+bounds.size.y*0.34:
+				palm_points+=pt
+				count+=1
+	if count==0:return false
+	grip=base_basis*(palm_points/float(count)+Vector3.UP*0.018)
 	imported.basis=base_basis
 	imported.position=-grip
-	print("PISTOL_VISUAL_MOUNT selected=",mesh_count," size=",transformed_bounds.size," grip=",grip," axis=",forward," up=",up)
+	print("PISTOL_VARIANT_OK original intact mesh ",mesh_count," grip=",grip)
 	pickup_label=Label3D.new()
 	pickup_label.text="PISTOL • USE"
 	pickup_label.font_size=30

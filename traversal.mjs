@@ -178,36 +178,13 @@ export async function addTraversal(targetDoc,io,get){
     const foreward=vec3.normalize(V(),vec3.subtract(V(),sourcePos(sh),sourcePos(sf)));
     let handDirection=finger?vec3.normalize(V(),vec3.subtract(V(),sourcePos(finger),sourcePos(sh))):foreward;
     if(vec3.length(handDirection)<0.8)handDirection=foreward;
-    const isStrike=['punch','punch_cross','hook'].includes(name);
+    const isStrike=['punch','punch_cross','hook','front_kick','roundhouse'].includes(name);
     if(isStrike&&vec3.dot(handDirection,foreward)<0.72)handDirection=vec3.normalize(V(),vec3.add(V(),vec3.scale(V(),foreward,0.85),vec3.scale(V(),handDirection,0.15)));
     const goal=vec3.normalize(V(),vec3.transformQuat(V(),handDirection,align));
     if(isStrike||name.startsWith('pistol_')){
      const neutral=mul(desired.get(fore),mul(inv(restT.get(fore)),restT.get(hand)));
      const pred=vec3.normalize(V(),vec3.transformQuat(V(),localForward,neutral));
      desired.set(hand,quat.normalize(Q(),mul(quat.rotationTo(Q(),pred,goal),neutral)));
-    }
-   }
-   // Stabilize elbow/knee twist from the measured bend plane, bounded to avoid flips.
-   if(['punch','punch_cross','hook','front_kick','roundhouse'].includes(name)||name.startsWith('pistol_')){
-    for(const side of ['l','r'])for(const chain of [['upperarm','forearm','hand'],['thigh','calf','foot']]){
-     const a=targetMap.get(side+chain[0]),b=targetMap.get(side+chain[1]),c=targetMap.get(side+chain[2]);
-     const sa=smap.get(side+chain[0]),sb=smap.get(side+chain[1]),sc=smap.get(side+chain[2]);
-     if(!a||!b||!c||!sa||!sb||!sc)continue;
-     const d1=vec3.normalize(V(),vec3.subtract(V(),sourcePos(sb),sourcePos(sa))),d2=vec3.normalize(V(),vec3.subtract(V(),sourcePos(sc),sourcePos(sb)));
-     const cross=vec3.cross(V(),d1,d2);if(vec3.length(cross)<0.16)continue;
-     const normal=vec3.normalize(V(),vec3.transformQuat(V(),cross,align));
-     const restCross=vec3.cross(V(),vec3.subtract(V(),sb.getWorldTranslation(),sa.getWorldTranslation()),vec3.subtract(V(),sc.getWorldTranslation(),sb.getWorldTranslation()));
-     if(vec3.length(restCross)<0.000001)continue;
-     const restNormal=vec3.normalize(V(),vec3.transformQuat(V(),restCross,align));
-     for(const [node,d] of [[a,d1],[b,d2]]){
-      const axis=vec3.normalize(V(),vec3.transformQuat(V(),d,align)),local=vec3.transformQuat(V(),restNormal,inv(restT.get(node)));
-      let pred=vec3.transformQuat(V(),local,desired.get(node));
-      pred=vec3.normalize(pred,vec3.scaleAndAdd(pred,pred,axis,-vec3.dot(pred,axis)));
-      const want=vec3.normalize(V(),vec3.scaleAndAdd(V(),normal,axis,-vec3.dot(normal,axis)));
-      if(vec3.length(pred)<0.8||vec3.length(want)<0.8)continue;
-      const angle=Math.atan2(vec3.dot(axis,vec3.cross(V(),pred,want)),vec3.dot(pred,want));
-      desired.set(node,quat.normalize(Q(),mul(quat.setAxisAngle(Q(),axis,Math.max(-0.45,Math.min(0.45,angle))),desired.get(node))));
-     }
     }
    }
    function targetWorld(n){if(!n)return Q();if(desired.has(n))return desired.get(n);return mul(targetWorld(getParent(n)),n.getRotation());}
@@ -223,7 +200,7 @@ export async function addTraversal(targetDoc,io,get){
    // World movement is collision driven. Keep only modest animated hip bob.
    if(name==='mantle'||name==='vault')y=0;
    y=Math.max(-0.55,Math.min(0.16,y));
-   if(['roll','front_kick','roundhouse','pickup_ground','punch','punch_cross','hook'].includes(name)){
+   if(['roll','front_kick','roundhouse','pickup_ground'].includes(name)){
     const positions=new Map();
     function posedPosition(n){
      if(!n)return V();
