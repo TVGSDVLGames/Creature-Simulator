@@ -71,7 +71,7 @@ func configure(p: CharacterBody3D,v: Node3D,r: Node,c: Node,entry: Dictionary) -
 	var scale_factor:=0.24/length
 	base_basis=Basis(Vector3.UP,yaw).scaled(Vector3.ONE*scale_factor)
 	imported.basis=base_basis
-	var b2: AABB=base_basis*bounds
+	var b2: AABB=Transform3D(base_basis,Vector3.ZERO)*bounds
 	# Place its rear lower grip near the palm; model remains the source mesh.
 	grip=Vector3(b2.get_center().x,b2.position.y+b2.size.y*0.34,b2.position.z+b2.size.z*0.27)
 	imported.position=-grip

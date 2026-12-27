@@ -27,6 +27,7 @@ jobs:
             combat-source-v2-
       - name: Fetch authentic 2K rigged human assets
         run: |
+          for file in fetch.mjs traversal.mjs mocap.mjs native.mjs; do node --check "$file"; done
           npm install --no-audit --no-fund
           python3 -m pip install bpy==4.5.3 pillow
           node fetch.mjs Male_Adult_01

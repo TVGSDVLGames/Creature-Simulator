@@ -935,7 +935,7 @@ func update_mantle(delta: float) -> void:
 		play_clip("idle",1.0)
 
 func _physics_process(delta: float) -> void:
-	if player==null or anim==null:
+	if player==null or anim==null or weapon==null or combat==null:
 		return
 	var pads := Input.get_connected_joypads()
 	if not pads.is_empty():
@@ -1114,7 +1114,7 @@ func _notification(what: int) -> void:
 		clear_input()
 
 func _input(event: InputEvent) -> void:
-	if player==null or joystick==null:
+	if player==null or joystick==null or weapon==null:
 		return
 	# Assign each touch exactly once on press; movement stays movement until release.
 	# No region changes during drag, even if a finger crosses the screen.
