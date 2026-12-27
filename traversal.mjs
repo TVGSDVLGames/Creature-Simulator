@@ -71,7 +71,7 @@ export async function addTraversal(targetDoc,io,get){
   punch_cross:['CMU_Cross'],
   pickup:['PickUp_Table'],
   carry:['Walk_Carry_Loop'],
-  hook:['Melee_Hook'],
+  hook:['CMU_Hook'],
   hit_chest:['Hit_Chest'],
   hit_head:['Hit_Head'],
   hit_heavy:['Hit_Knockback'],
