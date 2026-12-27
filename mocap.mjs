@@ -7,7 +7,7 @@ const jobs=[
  ['CMU_Jab','data/143/143_23.bvh',36,104],
  ['CMU_Cross','data/143/143_23.bvh',116,180],
  ['CMU_Hook','data/143/143_23.bvh',188,272],
- ['CMU_Front_Kick','data/144/144_05.bvh',65,265],
+ ['CMU_Front_Kick','data/144/144_05.bvh',504,680],
  ['CMU_Roundhouse','data/135/135_07.bvh',55,205],
  ['CMU_Ground_Pickup','data/026/26_09.bvh',110,440]
 ];
@@ -70,10 +70,11 @@ function toDocument(text,name,first,last){
   map.set(n,out);
   if(n.parent)map.get(n.parent).addChild(out);else scene.addChild(out);
  }
- const count=Math.floor((last-first)/4)+1;
+ const stride=2;
+ const count=Math.floor((last-first)/stride)+1;
  const times=new Float32Array(count),data=new Map(nodes.map(n=>[n,new Float32Array(count*4)])),hips=new Float32Array(count*3);
  for(let i=0;i<count;i++){
-  const frame=first+i*4;
+  const frame=first+i*stride;
   times[i]=(frame-first)*dt;
   for(const n of nodes){
    const v=sample(n,rows[frame]);let q=v.q;
