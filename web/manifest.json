@@ -5,7 +5,7 @@
     "license": "MIT - Microsoft Rocketbox",
     "source": "https://github.com/ch-bas/rocketbox-threejs/releases/download/v0.3.0/rocketbox-threejs-high.zip#Male_Adult_01.high.glb",
     "source_sha256": "a3deef3473004fa7f2d2e34d5849b3d94b33171c384afc8ac2b622e02fbdafe7",
-    "sha256": "aca309321228cf1795144933098dd59b51973ebd6eb9ca1aba5498a20ff7b65b",
+    "sha256": "2740110f64bb70727206454823900ed51c630f4065e778cf738e266a11b0399c",
     "clips": [
       {
         "name": "idle",
@@ -153,13 +153,13 @@
         "name": "punch",
         "source": "CMU / Bruce Hahne CMU_Jab",
         "tracks": 23,
-        "duration": 0.5666643977165222
+        "duration": 0.6333308219909668
       },
       {
         "name": "punch_cross",
         "source": "CMU / Bruce Hahne CMU_Cross",
         "tracks": 23,
-        "duration": 0.5333312153816223
+        "duration": 0.5999975800514221
       },
       {
         "name": "pickup",
@@ -175,9 +175,9 @@
       },
       {
         "name": "hook",
-        "source": "Quaternius Melee_Hook",
+        "source": "CMU / Bruce Hahne CMU_Hook",
         "tracks": 23,
-        "duration": 0.46666666865348816
+        "duration": 0.39999839663505554
       },
       {
         "name": "hit_chest",
@@ -207,13 +207,13 @@
         "name": "front_kick",
         "source": "CMU / Bruce Hahne CMU_Front_Kick",
         "tracks": 23,
-        "duration": 1.4666608572006226
+        "duration": 1.0999956130981445
       },
       {
         "name": "roundhouse",
         "source": "CMU / Bruce Hahne CMU_Roundhouse",
         "tracks": 23,
-        "duration": 1.2499949932098389
+        "duration": 1.2999948263168335
       },
       {
         "name": "pickup_ground",
