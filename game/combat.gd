@@ -1,6 +1,7 @@
 extends Node
 
 const ATTACKS := ["punch","punch_cross","hook"]
+const PLAY_RATE := {"punch":1.18,"punch_cross":1.12,"hook":1.05,"front_kick":1.32,"roundhouse":1.15}
 const DAMAGE := {"punch":12,"punch_cross":17,"hook":24,"front_kick":20,"roundhouse":30}
 var player: CharacterBody3D
 var visual: Node3D
@@ -72,9 +73,10 @@ func start(requested: String,direction: Vector3) -> bool:
 	to.y=0
 	if to.length()<1.8 and to.length()>0.01 and to.normalized().dot(direction.normalized())>0.15:
 		visual.rotation.y=atan2(to.x,to.z)
-	if not rig.play_clip(choice,1.0,true):return false
+	var rate: float=PLAY_RATE.get(choice,1.0)
+	if not rig.play_clip(choice,rate,true):return false
 	clip=choice
-	duration=rig.player.get_animation(clip).length
+	duration=rig.player.get_animation(clip).length/rate
 	timer=duration
 	buffered=""
 	did_hit=false
@@ -91,7 +93,14 @@ func hands() -> Array[Vector3]:
 	elif clip=="punch_cross":sides=["R"]
 	for side in sides:
 		var index:=sk.find_bone("Bip01 "+side+(" Toe0" if clip in ["front_kick","roundhouse"] else " Hand"))
-		if index>=0:result.append(sk.global_transform*sk.get_bone_global_pose(index).origin)
+		if index>=0:
+			var point: Vector3=sk.global_transform*sk.get_bone_global_pose(index).origin
+			if clip not in ["front_kick","roundhouse"]:
+				var finger:=sk.find_bone("Bip01 "+side+" Finger2")
+				if finger>=0:
+					var knuckle: Vector3=sk.global_transform*sk.get_bone_global_pose(finger).origin
+					point=point.lerp(knuckle,0.78)
+			result.append(point)
 	return result
 
 func contact(old: Vector3,now: Vector3) -> bool:
